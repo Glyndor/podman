@@ -1,6 +1,6 @@
 # Red Hat's UBI 10 image, which the EL 10 package is also proved on. Pinned by digest, which is the index of the image, so the arm64 runner pulls its own.
 # Dependabot moves the digest within the release.
-FROM registry.access.redhat.com/ubi10/ubi:latest@sha256:a5a92ee08f051340055c30cb77d64ba8cf00bd5b432ff7b6a819546e11f69e1e
+FROM registry.access.redhat.com/ubi10/ubi:latest@sha256:bc438ecdd7990b290f981020d3b013ce9e6b632860284355ff6d4cf80f91677c
 
 # What the proof of a package runs on this machine, named in scripts/package/verify/test-tools.txt: runuser
 # comes from util-linux, useradd, newuidmap and newgidmap from shadow-utils, getcap from libcap. A minimal image
