@@ -66,8 +66,10 @@ open(dst, "w").write(t.replace(old, new))
 PY
 }
 pyc_hashes="$(sed -n '/^pycparser==/,$p' "$REQ")"
-bad "cryptography==50.0.2" "cryptography>=50.0.2"
-check "a version range is named" "cryptography>=50.0.2 is not one exact version" "$(loose "$WORK/bad.txt")"
+crypto_pin="$(grep -m1 '^cryptography==' "$REQ" | sed 's/^cryptography==\([0-9.]*\).*/\1/')"
+if [ -z "$crypto_pin" ]; then echo "FAIL  no cryptography==<version> line in $REQ" >&2; exit 1; fi
+bad "cryptography==$crypto_pin" "cryptography>=$crypto_pin"
+check "a version range is named" "cryptography>=$crypto_pin is not one exact version" "$(loose "$WORK/bad.txt")"
 bad "$pyc_hashes" "pycparser==3.12"
 check "a requirement left without its hashes is named" "pycparser has no sha256 hash" "$(loose "$WORK/bad.txt")"
 bad "--hash=sha256:a076f3f489b39b43" "--hash=md5:a076f3f489b39b43"
@@ -76,7 +78,7 @@ check "a hash that is not sha256 is named" "pycparser carries --hash=md5:a076f3f
 bad "cffi==2.1.1" "--extra-index-url https://example.test/simple
 cffi==2.1.1"
 check "an option line, such as another index, is named" "--extra-index-url is not one exact version" "$(loose "$WORK/bad.txt")"
-bad "cryptography==50.0.2" "cryptography @ https://example.test/c.whl"
+bad "cryptography==$crypto_pin" "cryptography @ https://example.test/c.whl"
 check "a link to a URL is named" "cryptography is not one exact version" "$(loose "$WORK/bad.txt")"
 printf '# only a comment\n' > "$WORK/bad.txt"
 check "a file with no requirement is a finding, not a pass" "no requirement in the file" "$(loose "$WORK/bad.txt")"
