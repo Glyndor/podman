@@ -11,8 +11,22 @@ them, which publish no signature: what is trusted there is the commit a reviewer
 Today the rows of the table are Fedora 45 and 44, Enterprise Linux 9 and 10 (built on AlmaLinux and also proved on Rocky and on Red Hat's UBI image), Amazon Linux 2023 and openSUSE Leap 16.1 and Tumbleweed. `package-check.yml` builds them on a pull request that
 changes how they are built, and each package is installed with the package manager of its
 distribution (`dnf`, or `zypper` on openSUSE) on a clean image and over the distribution's own Podman,
-runs containers with and without root, and is removed. Release runs do not publish
-them yet.
+runs containers with and without root, and is removed.
+
+## In a release
+
+`release.yml` builds and proves them with the same workflow (`reusable-rpm.yml`) and attaches them to the release
+beside the `.deb`: every package of every distribution and architecture of the table, with its detached Ed25519
+signature `<name>.sig` (and `<name>.mldsa65.sig` when the second signature is required), listed in `SHA256SUMS`,
+which is signed too, and covered by the provenance attestation, signatures included. The `noarch` packages are those
+of the x86_64 build. The names a release has to carry come from the table and `scripts/package/extras.txt`
+(`scripts/release/rpm/names.sh`), forty packages today.
+
+A release carries all of them or is not published: a distribution that fails stops the `.deb` as well. `components.txt`
+names the distributions on its line `ids` and the packaging recipe on its line `recipe-package`, which the planner does
+not compare, so a change under `scripts/package/` ships with the next release rather than starting one.
+
+No release up to `6.2.1+r5` carries them, and no repository serves them yet.
 
 ## What a package says
 
@@ -84,6 +98,17 @@ and Enterprise Linux 10 delete an edited `containers.conf` and `storage.conf` wi
 Amazon Linux 2023 save an edited `%config` file as `.rpmsave`. When the package is the first Glyndor Podman on the host,
 a `%pretrans` copies each such file that is `%ghost` or reported changed by `rpm -V` aside, and a `%posttrans` puts it
 back where nothing is. The proof writes all four files before the update and requires them to be the active ones after it.
+
+The copies are in `/var/lib/glyndor/podman`, which has to be a directory of root, as are those above it, that nobody
+else can write. A transaction sets them aside in `pending.<boot>.<pid>.<start time>`, and its `%posttrans` moves that to
+`saved.XXXXXX/config` and restores from there. The package deletes neither: a `pending.*` that stays belongs to a
+transaction that did not finish, and both can be removed once the configuration is checked. A file goes back only into a
+directory of root that nobody else can write; when it cannot, the message names the copy.
+
+When a copy cannot be made the `%pretrans` fails and podman is not installed. `rpm`, `zypper`, and `dnf` updating an
+installed Podman leave the old packages and their files in place. `dnf` installing Podman on a host that had none still
+removes the packages it obsoletes: their `%ghost` files are lost, edited ones may remain as `.rpmsave`, and the copies
+that were made stay in `pending.*` to be put back by hand.
 
 ## Dependencies packaged beside Podman
 
