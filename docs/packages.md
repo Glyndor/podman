@@ -99,6 +99,17 @@ Amazon Linux 2023 save an edited `%config` file as `.rpmsave`. When the package 
 a `%pretrans` copies each such file that is `%ghost` or reported changed by `rpm -V` aside, and a `%posttrans` puts it
 back where nothing is. The proof writes all four files before the update and requires them to be the active ones after it.
 
+The copies are in `/var/lib/glyndor/podman`, which has to be a directory of root, as are those above it, that nobody
+else can write. A transaction sets them aside in `pending.<boot>.<pid>.<start time>`, and its `%posttrans` moves that to
+`saved.XXXXXX/config` and restores from there. The package deletes neither: a `pending.*` that stays belongs to a
+transaction that did not finish, and both can be removed once the configuration is checked. A file goes back only into a
+directory of root that nobody else can write; when it cannot, the message names the copy.
+
+When a copy cannot be made the `%pretrans` fails and podman is not installed. `rpm`, `zypper`, and `dnf` updating an
+installed Podman leave the old packages and their files in place. `dnf` installing Podman on a host that had none still
+removes the packages it obsoletes: their `%ghost` files are lost, edited ones may remain as `.rpmsave`, and the copies
+that were made stay in `pending.*` to be put back by hand.
+
 ## Dependencies packaged beside Podman
 
 Where a distribution has no package Podman needs, or one that is too old, the package is built beside it from its
