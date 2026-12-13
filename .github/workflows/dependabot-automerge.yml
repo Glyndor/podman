@@ -15,6 +15,14 @@ name: dependabot automerge
 # pull_request_target gives the job a token that can merge, and runs the workflow
 # from main, not from the pull request. It checks nothing out and runs nothing the
 # pull request contains: it only calls gh with the number.
+#
+# GitHub blocks pull_request_target on a public repository unless an Actions
+# policy allows it. Since 2026-12-02 every run of this trigger ended in
+# startup_failure, with no job and no log, until the repository got a policy for
+# it on 2026-12-13: it names this file alone and allows pull_request_target and
+# push, nothing else. It is under Settings, Actions, Policies. If the runs fail at
+# startup again, look there first: renaming this file or adding a trigger to it
+# puts it outside what the policy allows.
 
 on:
   pull_request_target:
