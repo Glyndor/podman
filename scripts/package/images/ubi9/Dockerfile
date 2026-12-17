@@ -1,6 +1,6 @@
 # Red Hat's UBI 9 image, the repositories of RHEL 9 that need no subscription, which the EL 9 package is also proved on. Pinned by digest, which is the index of the image, so the arm64 runner pulls its own.
 # Dependabot moves the digest within the release.
-FROM registry.access.redhat.com/ubi9/ubi:latest@sha256:5a8ffcd8a905eca361a27b1e0fb0ce3d0bd764ae07e62f2c1e8e0dba5932339a
+FROM registry.access.redhat.com/ubi9/ubi:latest@sha256:35c93b76060e80aa3c44d2581b35e8d8bc1273e49af5fcb26de3ddf0c8d2c61c
 
 # What the proof of a package runs on this machine, named in scripts/package/verify/test-tools.txt: runuser
 # comes from util-linux, useradd, newuidmap and newgidmap from shadow-utils, getcap from libcap. A minimal image
