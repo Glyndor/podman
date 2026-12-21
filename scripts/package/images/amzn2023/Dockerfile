@@ -2,7 +2,7 @@
 # index, so the arm64 runner pulls its own. The tag is NOT a dated one (2023.9.20251208.0 and the like): Dependabot once moved
 # it to 2023.0.20230614.0, an image of three years before, which it reads as a newer version of "2023". The digest of the tag
 # is what Dependabot moves, and .github/dependabot.yml ignores the versions above it.
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:fac8d9a44a3e7aa9bdff0457e32af541b2b317fe9673bf6cca3f0fc61f4670db
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:9e9af0f7601231ecd771b27e649d6a6e857f3b527d269950c648cc5eaf4cfa1f
 
 # What the proof of a package runs on this machine, named in scripts/package/verify/test-tools.txt: runuser
 # comes from util-linux, useradd, newuidmap and newgidmap from shadow-utils, getcap from libcap. A minimal image
