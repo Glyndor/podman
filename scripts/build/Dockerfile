@@ -13,7 +13,7 @@ FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5
 ENV DEBIAN_FRONTEND=noninteractive
 
 # An older release, only used to prove the package is refused there.
-FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS ubuntu2204
+FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f AS ubuntu2204
 ENV DEBIAN_FRONTEND=noninteractive
 
 # Debian 12, glibc 2.36, for the same proof.
