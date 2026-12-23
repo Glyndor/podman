@@ -98,6 +98,10 @@ tests/monitoring/delivery-lag.test.sh
 	scripts/monitoring/**
 	scripts/upstream/**
 
+tests/monitoring/retry-scheduled.test.sh
+	scripts/monitoring/retry-scheduled.sh
+	tests/monitoring/**
+
 tests/monitoring/schedule-freshness.test.sh
 	scripts/monitoring/**
 
@@ -562,5 +566,6 @@ tests/workflows/watchdog/watchdog-delivery-lag.test.sh
 tests/workflows/watchdog/watchdog-freshness.test.sh
 	.github/workflows/keyring-watch.yml
 	.github/workflows/mutation.yml
+	.github/workflows/scheduled-retry.yml
 	.github/workflows/watchdog.yml
 	scripts/monitoring/**

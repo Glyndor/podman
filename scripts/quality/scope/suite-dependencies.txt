@@ -30,6 +30,7 @@ tests/docs/verify-key-file.test.sh -
 tests/docs/verify-second-signature.test.sh -
 tests/monitoring/check-tool-versions.test.sh -
 tests/monitoring/delivery-lag.test.sh -
+tests/monitoring/retry-scheduled.test.sh -
 tests/monitoring/schedule-freshness.test.sh -
 tests/mutation/mutation-workflow.test.sh -
 tests/mutation/run-mutations.test.sh -

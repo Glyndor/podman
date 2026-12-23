@@ -157,6 +157,45 @@ PY
 check "the keyring job checks out the whole history" 0 "$(depth keyring-watch-freshness)"
 check "and so does the mutation job" 0 "$(depth mutation-freshness)"
 
+# --- the retry pass -------------------------------------------------------------------
+# scheduled-retry.yml starts a failed scheduled run again; if it stops firing, a failed run
+# is neither started again nor reported, and nothing else notices.
+RCHECK="$WORK/rcheck"; RALARM="$WORK/ralarm"
+step "Has the retry pass run in the last day" "$RCHECK" scheduled-retry-freshness || { echo "FAIL  cannot read the retry check step"; exit 1; }
+step "Open an issue, or add to the one that is open" "$RALARM" scheduled-retry-freshness || { echo "FAIL  cannot read the retry alarm step"; exit 1; }
+check "the retry check and alarm have no expression in their run blocks" "0 0" \
+	"$(grep -c '\${{' "$RCHECK/run.sh") $(grep -c '\${{' "$RALARM/run.sh")"
+check "its alarm opens only on a scheduled run that failed" "failure() && github.event_name == 'schedule'" "$(cat "$RALARM/if.txt")"
+check "the workflow it watches is a scheduled one that exists" 1 \
+	"$(grep -c '^    - cron: ' "$HERE/.github/workflows/scheduled-retry.yml")"
+runs_at 5 success
+run_step "$RCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '30 days ago' +%s)"
+check "a retry pass that ran five hours ago passes" "0 code=0" "$rc $(cat "$WORK/output")"
+check "and it asks for the scheduled runs of scheduled-retry.yml" 1 \
+	"$(grep -c -- 'run-list run list --workflow scheduled-retry.yml --event schedule' "$WORK/gh")"
+runs_at 60 success
+run_step "$RCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '30 days ago' +%s)"
+check "a newest run from sixty hours ago fails" "1 code=1" "$rc $(cat "$WORK/output")"
+check "and says how old it is" 1 "$(says '60 hours old')"
+printf '[]' > "$WORK/runs.json"
+run_step "$RCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '2 hours ago' +%s)"
+check "no run yet, two hours after the workflow was added: inside the grace" "0 code=0 1" \
+	"$rc $(cat "$WORK/output") $(says 'no scheduled run has finished yet')"
+run_step "$RCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '3 days ago' +%s)"
+check "no run yet, three days after: a miss" "1 code=1" "$rc $(cat "$WORK/output")"
+run_step "$RCHECK" RUNS="$WORK/runs.json" ADDED=""
+check "no commit that added the workflow: it cannot decide" "2 code=2" "$rc $(cat "$WORK/output")"
+run_step "$RCHECK" RUNS="$WORK/runs.json" RUNS_FAIL=1 ADDED="$(date -d '2 hours ago' +%s)"
+check "a gh call that fails is a failure with its own code" "2 code=2 1" \
+	"$rc $(cat "$WORK/output") $(says 'could not list the runs of scheduled-retry.yml')"
+run_step "$RALARM" CODE=1 RUN_URL=https://example.test/run/6
+check "a miss opens an issue named for it" "0 1" \
+	"$rc $(grep -c 'create issue create --title The retry of scheduled runs has stopped running' "$WORK/gh")"
+check "labelled as a P2 ci bug" 1 "$(grep -c -- '--label type:bug --label prio:P2 --label area:ci' "$WORK/gh")"
+run_step "$RALARM" CODE=2 RUN_URL=https://example.test/run/7
+check "a check that could not decide opens its own issue" "0 1" \
+	"$rc $(grep -c "create issue create --title The retry pass's freshness check could not decide" "$WORK/gh")"
+
 # --- the mutation sweep --------------------------------------------------------------
 MCHECK="$WORK/mcheck"; MALARM="$WORK/malarm"
 step "Has the mutation sweep run in the last nine days" "$MCHECK" mutation-freshness || { echo "FAIL  cannot read the sweep's check step"; exit 1; }

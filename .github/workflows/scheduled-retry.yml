@@ -1,0 +1,63 @@
+name: Retry scheduled runs
+
+# A scheduled run that fails is started again once, as a second attempt of the same run; when that
+# fails too, an issue says so. A workflow that publishes is never started again: its first failure
+# is written down and its next scheduled run is the retry. A finished run wakes this at once, and
+# the sweep on the clock catches what that misses.
+# Nothing of the run that woke it is read, checked out or run: the script asks the run history.
+on:
+  workflow_run:
+    workflows:
+      - "keyring watch"
+      - "mutation"
+      - "watchdog"
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "53 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  # One pass at a time, so two passes cannot write the same issue twice.
+  group: scheduled-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: retry
+    if: >-
+      ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion != 'success')) }}
+    runs-on: ubuntu-26.04
+    # Ceiling, not measured: two gh calls for each of the three workflows, a listing read again at
+    # most twice, and one gh run rerun.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write # start the failed run again
+      issues: write # say what failed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start failed scheduled runs again, once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LABELS: "type:bug,prio:P1,area:ci"
+          WATCHED: >-
+            keyring-watch.yml:rerun
+            mutation.yml:rerun
+            watchdog.yml:quiet
+        run: bash ./scripts/monitoring/retry-scheduled.sh

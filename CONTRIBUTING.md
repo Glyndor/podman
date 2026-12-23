@@ -137,6 +137,9 @@ reason it names. Assert which failure fired, never that some failure did.
 | `deprecations.yml` | a job of any run a pull request started carries a warning that something it uses is deprecated or is going away; it waits for the other runs of the commit to finish, holding a runner meanwhile, and fails when one cannot be read or does not finish in 90 minutes |
 | `dependabot-automerge.yml` | arms auto-merge on Dependabot's pull requests, which then merge when the required checks pass, and asks Dependabot to rebase the ones that fall behind |
 | `keyring-watch.yml` | the keys that sign Podman upstream are no longer the ones in `keyring/podman/`: it prepares a branch with the change and opens an issue, and it also opens one when fewer than two keys can still sign for the next sixty days |
+| `scheduled-retry.yml` | starts a failed scheduled run again once and opens an issue when the second attempt fails; a publication is not started again, and its first failure opens the issue |
+
+A new scheduled workflow is added to the lists in `scheduled-retry.yml` (its name and its file) as well as to the freshness watchers.
 
 Job ids are load-bearing. A required status check is named
 `<caller job id> / <inner job name>`, so renaming a job renames its check and

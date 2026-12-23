@@ -49,6 +49,7 @@ dependabot-automerge.yml	pull_request_target push
 keyring-watch.yml	schedule workflow_dispatch
 line-limit.yml	pull_request
 mutation.yml	pull_request schedule workflow_dispatch
+scheduled-retry.yml	schedule workflow_run workflow_dispatch
 package-check.yml	pull_request
 release.yml	schedule push workflow_dispatch
 tests.yml	pull_request workflow_call
