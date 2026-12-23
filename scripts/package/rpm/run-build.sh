@@ -37,7 +37,7 @@ case "$family" in
 esac
 "${install[@]}" "$common_package" \
 	|| { echo "cannot install $common_package, the signed source of the short-name list" >&2; exit 1; }
-shortnames="$(rpm -qa --qf '%{NAME}\n' | xargs rpm -ql 2>/dev/null | grep -m1 '/000-shortnames\.conf$' || true)"
+shortnames="$(grep -m1 '/000-shortnames\.conf$' < <(rpm -qa --qf '%{NAME}\n' | xargs rpm -ql 2>/dev/null) || true)"
 [ -s "$shortnames" ] || { echo "the distribution's $common_package ships no 000-shortnames.conf" >&2; exit 1; }
 
 work="$(mktemp -d)"

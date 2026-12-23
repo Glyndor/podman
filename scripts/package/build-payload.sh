@@ -79,7 +79,7 @@ built="$(go version -m "$podman_src/bin/podman")" \
 wanted=('-trimpath=true' '-buildmode=pie' 'seccomp' 'systemd')
 [ "$selinux" -eq 0 ] || wanted+=('selinux')
 for want in "${wanted[@]}"; do
-	printf '%s' "$built" | grep -q -- "$want" || { echo "the built podman lacks $want" >&2; exit 1; }
+	grep -q -- "$want" <<<"$built" || { echo "the built podman lacks $want" >&2; exit 1; }
 done
 make -C "$podman_src" install PREFIX=/usr DESTDIR="$stage" >&2
 make -C "$podman_src" install.completions PREFIX=/usr DESTDIR="$stage" >&2
@@ -124,9 +124,9 @@ done
 # Every ELF of the three trees, listed once: an executable bit does not make a file a binary.
 : > "$work/elf"; : > "$work/dynamic"
 while IFS= read -r -d '' f; do
-	if file -b "$f" | grep -q '^ELF'; then
+	if grep -q '^ELF' < <(file -b "$f"); then
 		printf '%s\0' "$f" >> "$work/elf"
-		if readelf -d "$f" 2>/dev/null | grep -q '(NEEDED)'; then printf '%s\0' "$f" >> "$work/dynamic"; fi
+		if grep -q '(NEEDED)' < <(readelf -d "$f" 2>/dev/null); then printf '%s\0' "$f" >> "$work/dynamic"; fi
 	fi
 done < <(find "$stage" "$payload/docker" "$payload/sh" -type f -print0)
 
@@ -134,7 +134,7 @@ done < <(find "$stage" "$payload/docker" "$payload/sh" -type f -print0)
 # still has them, which means strip did not run.
 xargs -0 -r strip --strip-unneeded < "$work/elf"
 while IFS= read -r -d '' f; do
-	! readelf -S "$f" 2>/dev/null | grep -q '\.debug_' || { echo "$f still has debug sections" >&2; exit 1; }
+	! grep -q '\.debug_' < <(readelf -S "$f" 2>/dev/null) || { echo "$f still has debug sections" >&2; exit 1; }
 done < "$work/elf"
 
 # These libraries are renamed between releases of a distribution and are not wanted: the build

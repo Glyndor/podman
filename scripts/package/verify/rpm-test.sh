@@ -106,7 +106,7 @@ fi
 # its layers, and without them no id range can be mapped. A normal installation has them.
 for tool in newuidmap newgidmap; do
 	path="$(command -v "$tool" 2> /dev/null || true)"
-	if [ -n "$path" ] && [ ! -u "$path" ] && ! getcap "$path" 2> /dev/null | grep -q cap_set; then
+	if [ -n "$path" ] && [ ! -u "$path" ] && ! grep -q cap_set < <(getcap "$path" 2> /dev/null); then
 		note "$tool has neither setuid nor capabilities in this image; restoring them from the package"
 		case "$family" in suse) rpm --setperms shadow; rpm --setcaps shadow ;; *) rpm --setperms shadow-utils; rpm --setcaps shadow-utils ;; esac
 	fi

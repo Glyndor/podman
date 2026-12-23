@@ -33,7 +33,7 @@
 
 set -euo pipefail
 
-installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
+installed() { grep -q 'ok installed' < <(dpkg-query -W -f='${Status}' "$1" 2>/dev/null); }
 
 check="${1:-}"
 [ "$#" -eq 0 ] || shift
