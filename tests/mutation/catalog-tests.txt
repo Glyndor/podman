@@ -71,12 +71,6 @@ build-check-gate-built-when-not-needed	.github/workflows/build-check.yml	[ "$BUI
 build-check-gate-plan-did-not-succeed	.github/workflows/build-check.yml	[ "$PLAN" = success ] || { echo "::error::plan ended as $PLAN, so nothing was built"; exit 1; }	[ "$PLAN" = success ] || true	tests/workflows/build/build-check-gate.test.sh
 build-check-gate-build-did-not-succeed	.github/workflows/build-check.yml	[ "$BUILD" = success ] || { echo "::error::build ended as $BUILD"; exit 1; }	[ "$BUILD" = success ] || true	tests/workflows/build/build-check-gate.test.sh
 build-check-gate-decide-gave-no-answer	.github/workflows/build-check.yml	*)	__never__)	tests/workflows/build/build-check-gate.test.sh
-dependabot-automerge-commits-unreadable	.github/workflows/dependabot-automerge.yml	|| { echo "::error::could not read the commits of this pull request"; exit 1; }	|| true	tests/workflows/dependabot/dependabot-automerge.test.sh
-dependabot-automerge-a-commit-not-dependabot	.github/workflows/dependabot-automerge.yml	if [ "$verdict" != "only-dependabot" ]; then	if false; then	tests/workflows/dependabot/dependabot-automerge.test.sh
-dependabot-automerge-files-unreadable	.github/workflows/dependabot-automerge.yml	|| { echo "::error::could not read the files of this pull request"; exit 1; }	|| true	tests/workflows/dependabot/dependabot-automerge.test.sh
-dependabot-automerge-rebase-list-unreadable	.github/workflows/dependabot-automerge.yml	|| { echo "::error::could not list the open pull requests"; exit 1; }	|| true	tests/workflows/dependabot/dependabot-rebase-only-behind.test.sh
-dependabot-automerge-files-unknown-answer	.github/workflows/dependabot-automerge.yml	*) echo "::error::unexpected answer reading the files: '$signing'"; exit 1 ;;	*) ;;	tests/workflows/dependabot/dependabot-automerge.test.sh
-dependabot-automerge-disarm-unreadable	.github/workflows/dependabot-automerge.yml	|| { echo "::error::could not read the pull request"; exit 1; }	|| true	tests/workflows/dependabot/dependabot-automerge.test.sh
 keyring-watch-no-podman-directory	.github/workflows/keyring-watch.yml	[ -d "$dir" ] || { refuse "upstream has no podman/ directory"; exit 1; }	[ -d "$dir" ] || true	tests/workflows/policy/workflows-contract.test.sh
 keyring-watch-alarm-forgets-the-keys-that-were-refused	.github/workflows/keyring-watch.yml	 || steps.validate.outcome == 'failure'	 || false	tests/workflows/keyring/keyring-watch-alarm.test.sh
 keyring-watch-alarm-is-skipped-after-a-failed-step	.github/workflows/keyring-watch.yml	if: always() && (steps.diff	if: (steps.diff	tests/workflows/keyring/keyring-watch-alarm.test.sh
@@ -176,7 +170,6 @@ watchdog-a-stale-sweep-fails-the-job	.github/workflows/watchdog.yml	exit "$sweep
 release-build-runs-when-there-is-nothing-to-build	.github/workflows/release.yml	if: needs.plan.outputs.build == 'true'	if: always()	tests/workflows/release/release-contract.test.sh
 release-sign-does-not-wait-for-the-build	.github/workflows/release.yml	needs: [plan, build-amd64, build-arm64, rpm]	needs: [plan]	tests/workflows/release/release-contract.test.sh
 keyring-watch-branch-step-runs-when-the-keys-agree	.github/workflows/keyring-watch.yml	if: steps.diff.outputs.differs == 'true'	if: always()	tests/workflows/keyring/keyring-watch-copy.test.sh
-dependabot-rebase-runs-on-every-event	.github/workflows/dependabot-automerge.yml	if: github.event_name == 'push'	if: always()	tests/workflows/dependabot/dependabot-rebase-only-behind.test.sh
 check-secrets-sample-words-are-read-in-the-whole-line	scripts/quality/check-secrets.sh	grep -qiE -- "$sample_word" <<< "$value"	grep -qiE -- "$sample_word" <<< "$1"	tests/quality/check-secrets.test.sh
 check-secrets-sample-words-are-not-delimited	scripts/quality/check-secrets.sh	sample_word='(^|[^a-z0-9])(example|placeholder|dummy|fake|fixture|changeme|redacted|your)([^a-z0-9]|$)'	sample_word='(example|placeholder|dummy|fake|fixture|changeme|redacted|your)'	tests/quality/check-secrets.test.sh
 check-secrets-a-sample-word-in-the-value-excuses-nothing	scripts/quality/check-secrets.sh	if grep -qiE -- "$sample_word" <<< "$value"; then continue; fi	:	tests/quality/check-secrets.test.sh

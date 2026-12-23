@@ -65,11 +65,7 @@ for path in sorted(glob.glob(f"{root}/*.yml") + glob.glob(f"{root}/*.yaml")):
     if rule == "concurrency":
         # A run on a pull request that a newer push has overtaken answers about a commit
         # that no longer exists, so the workflow cancels it. The group is the workflow's, or
-        # the job's, or the reusable workflow's the job calls. The jobs below are the only
-        # ones left out, each for a condition that is stated here and checked by "never-
-        # cancelled": disarm takes a merge back, so another run must never cut it short, and
-        # rebase runs on a push to main, where nothing is cancelled.
-        exempt = {("dependabot-automerge.yml", "disarm"), ("dependabot-automerge.yml", "rebase")}
+        # the job's, or the reusable workflow's the job calls. No job is exempt.
         if not set(triggers(doc)) & {"pull_request", "pull_request_target"}:
             continue
         def cancels(block):
@@ -80,8 +76,6 @@ for path in sorted(glob.glob(f"{root}/*.yml") + glob.glob(f"{root}/*.yaml")):
                 print(f"{name}: concurrency does not cancel a superseded run")
             continue
         for job, cfg in (doc.get("jobs") or {}).items():
-            if (name, job) in exempt:
-                continue
             block = cfg.get("concurrency")
             uses = str(cfg.get("uses", ""))
             if block is None and uses.startswith("./.github/workflows/"):
@@ -119,19 +113,27 @@ for path in sorted(glob.glob(f"{root}/*.yml") + glob.glob(f"{root}/*.yaml")):
             if "github.ref" in group:
                 print(f"{name}: {where} groups pull_request_target runs by ref, which is main for every pull request")
     elif rule == "never-cancelled":
-        # disarm turns auto-merge off after a person pushed to a Dependabot branch. A
-        # newer run that cancelled it, and then declined to arm, would leave the merge on.
-        if name != "dependabot-automerge.yml":
+        # The merge job takes a merged commit to the guard of main, and that is the only thing
+        # it must finish. A pass that is cancelled before it asks for the verdict leaves its
+        # merge unjudged, and two passes at once can merge two proposals on the same base. So
+        # the workflow has a group of its own, and neither the workflow nor any job of it may
+        # have a block that cancels a run in progress.
+        if name != "dependabot-merge.yml":
             continue
-        if doc.get("concurrency") is not None:
-            print(f"{name}: a workflow-level concurrency can cancel the disarm job")
-        for job in ("disarm", "rebase"):
-            block = ((doc.get("jobs") or {}).get(job) or {}).get("concurrency")
-            # Whatever cancel-in-progress says: a pending run of a group is cancelled by
-            # the next one queued behind it, and the setting that cancels a run in
-            # progress belongs to the run that arrives, not to the one it finds.
-            if block is not None:
-                print(f"{name}: {job} is in a concurrency group, and a group can cancel it")
+        def cancels_running(block):
+            if not isinstance(block, dict):
+                return True
+            value = block.get("cancel-in-progress")
+            return value is None or str(value).strip().lower() != "false"
+        top = doc.get("concurrency")
+        if not isinstance(top, dict) or not str(top.get("group", "")).strip():
+            print(f"{name}: no workflow-level concurrency, so two passes can merge at once")
+        if top is not None and cancels_running(top):
+            print(f"{name}: the workflow can cancel a pass in progress")
+        for job, cfg in (doc.get("jobs") or {}).items():
+            block = cfg.get("concurrency")
+            if block is not None and cancels_running(block):
+                print(f"{name}: {job} can cancel a pass in progress")
     elif rule == "push-group":
         # GitHub keeps at most one pending run per concurrency group and cancels it when
         # the next one is queued, whatever cancel-in-progress says. A group that pushes
@@ -160,6 +162,29 @@ PY
 BAD="$(mktemp -d)"
 trap 'rm -rf "$BAD"' EXIT
 
+# A minimal workflow that runs on pull_request_target, for the checks that the removed
+# workflow used to carry. Its arm job names its pull request event, and it has no push trigger
+# until a check adds one.
+pr_target_fixture() {
+	cat >"$BAD/pr-target-fixture.yml" <<'YML'
+name: pr target fixture
+on:
+  pull_request_target:
+permissions: {}
+
+jobs:
+  arm:
+    name: arm when a pull request opens
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: ${{ github.workflow }}-arm-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: true
+YML
+}
+
 # --- a superseded run on a pull request is cancelled ----------------------------
 check "every workflow that runs on a pull request cancels the runs a push overtook" "" "$(violations concurrency)"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
@@ -174,30 +199,33 @@ cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
 sed -i '/^concurrency:/,/^$/d' "$BAD/reusable-dco.yml"
 check "the group of a reusable workflow a caller uses counts, and its absence is named" "dco.yml: dco runs on a pull request with no concurrency" "$(violations concurrency "$BAD")"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i '/^    concurrency:$/,/^      cancel-in-progress: true$/d' "$BAD/dependabot-automerge.yml"
-check "arm, which has its own group, is named when it loses it" "dependabot-automerge.yml: arm runs on a pull request with no concurrency" "$(violations concurrency "$BAD")"
+pr_target_fixture
+sed -i '/^    concurrency:$/,/^      cancel-in-progress: true$/d' "$BAD/pr-target-fixture.yml"
+check "arm, which has its own group, is named when it loses it" "pr-target-fixture.yml: arm runs on a pull request with no concurrency" "$(violations concurrency "$BAD")"
 
 check "no pull_request_target group is built on the ref" "" "$(violations target-group)"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i 's/-arm-\${{ github.event.pull_request.number }}/-arm-${{ github.ref }}/' "$BAD/dependabot-automerge.yml"
+pr_target_fixture
+sed -i 's/-arm-\${{ github.event.pull_request.number }}/-arm-${{ github.ref }}/' "$BAD/pr-target-fixture.yml"
+check "the fixture did group the arm job by ref" 1 "$(grep -c -- '-arm-\${{ github.ref }}$' "$BAD/pr-target-fixture.yml")"
 check "a group on the ref of a pull_request_target run is named" \
-	"dependabot-automerge.yml: arm groups pull_request_target runs by ref, which is main for every pull request" "$(violations target-group "$BAD")"
+	"pr-target-fixture.yml: arm groups pull_request_target runs by ref, which is main for every pull request" "$(violations target-group "$BAD")"
 
-check "nothing can cancel the disarm and rebase jobs" "" "$(violations never-cancelled)"
+check "nothing can cancel a pass of the merge job" "" "$(violations never-cancelled)"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i 's/^permissions: {}$/permissions: {}\n\nconcurrency:\n  group: all\n  cancel-in-progress: true/' "$BAD/dependabot-automerge.yml"
-check "a group over the whole workflow is named" "dependabot-automerge.yml: a workflow-level concurrency can cancel the disarm job" "$(violations never-cancelled "$BAD")"
+sed -i 's/^  cancel-in-progress: false$/  cancel-in-progress: true/' "$BAD/dependabot-merge.yml"
+check "the fixture did flip the workflow group to cancelling" 1 "$(grep -c '^  cancel-in-progress: true$' "$BAD/dependabot-merge.yml")"
+check "a workflow group that can cancel a pass in progress is named" \
+	"dependabot-merge.yml: the workflow can cancel a pass in progress" "$(violations never-cancelled "$BAD")"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i 's/^    name: disarm when a person pushes$/    name: disarm when a person pushes\n    concurrency:\n      group: d\n      cancel-in-progress: true/' "$BAD/dependabot-automerge.yml"
-check "a cancelling group on the disarm job is named" "dependabot-automerge.yml: disarm is in a concurrency group, and a group can cancel it" "$(violations never-cancelled "$BAD")"
+sed -i '/^concurrency:/,/^$/d' "$BAD/dependabot-merge.yml"
+check "a workflow with no group of its own is named, since two passes can then merge at once" \
+	"dependabot-merge.yml: no workflow-level concurrency, so two passes can merge at once" "$(violations never-cancelled "$BAD")"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i 's/^    name: disarm when a person pushes$/    name: disarm when a person pushes\n    concurrency:\n      group: d\n      cancel-in-progress: false/' "$BAD/dependabot-automerge.yml"
-check "and so is one that says it never cancels: a pending run of it is still cancelled by the next" \
-	"dependabot-automerge.yml: disarm is in a concurrency group, and a group can cancel it" "$(violations never-cancelled "$BAD")"
-cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i 's/^    name: rebase what fell behind$/    name: rebase what fell behind\n    concurrency:\n      group: r\n      cancel-in-progress: false/' "$BAD/dependabot-automerge.yml"
-check "and the rebase job is held to the same" \
-	"dependabot-automerge.yml: rebase is in a concurrency group, and a group can cancel it" "$(violations never-cancelled "$BAD")"
+sed -i 's/^    name: merge$/    name: merge\n    concurrency:\n      group: x\n      cancel-in-progress: true/' "$BAD/dependabot-merge.yml"
+check "the fixture did give the merge job a group" 1 "$(grep -c '^      group: x$' "$BAD/dependabot-merge.yml")"
+check "a job whose group cancels a pass in progress is named" \
+	"dependabot-merge.yml: merge can cancel a pass in progress" "$(violations never-cancelled "$BAD")"
 
 # --- a run is cancelled only on a pull request ---------------------------------
 check "nothing that can run on a push, a schedule or a call cancels whatever the event" "" "$(violations cancel-outside-pr)"
@@ -229,10 +257,14 @@ sed -i 's/^  pull_request:$/  push:\n    branches: ["main"]\n  pull_request:/' "
 check "a workflow of its own that gains a push trigger and cancels always is named" \
 	"build-check.yml: workflow cancels a run whatever the event, and the workflow also runs on push" "$(violations cancel-outside-pr "$BAD")"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i "s/ == 'pull_request_target' && github.event.pull_request.user.login/ != 'x' \&\& github.event.pull_request.user.login/" "$BAD/dependabot-automerge.yml"
-check "the fixture did free the arm job from its event" "0" "$(grep -c "event_name == 'pull_request_target' && github.event.pull_request.user" "$BAD/dependabot-automerge.yml")"
+pr_target_fixture
+sed -i 's/^  pull_request_target:$/  push:\n    branches: ["main"]\n  pull_request_target:/' "$BAD/pr-target-fixture.yml"
+check "the same job, naming its pull request event, is accepted in a workflow that also has a push" "" "$(violations cancel-outside-pr "$BAD")"
+sed -i "s/ == 'pull_request_target' && github.event.pull_request.user.login/ != 'x' \&\& github.event.pull_request.user.login/" "$BAD/pr-target-fixture.yml"
+check "the fixture did free the arm job from its event" "0" "$(grep -c "event_name == 'pull_request_target' && github.event.pull_request.user" "$BAD/pr-target-fixture.yml")"
 check "a job that stopped naming a pull request event, in a workflow that has a push, is named" \
-	"dependabot-automerge.yml: arm cancels a run whatever the event, and the workflow also runs on push" "$(violations cancel-outside-pr "$BAD")"
+	"pr-target-fixture.yml: arm cancels a run whatever the event, and the workflow also runs on push" "$(violations cancel-outside-pr "$BAD")"
+rm -f "$BAD/pr-target-fixture.yml"
 
 # --- a push run is never cancelled by the next push --------------------------------
 check "every group a push can reach is the run's own" "" "$(violations push-group)"

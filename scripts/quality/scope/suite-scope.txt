@@ -72,6 +72,17 @@ tests/ci/decide-package.test.sh
 	scripts/**
 	tests/ci/**
 
+tests/ci/dependabot/first-seen.test.sh
+	scripts/ci/dependabot/first-seen.sh
+	tests/ci/dependabot/**
+	scripts/release/**
+
+tests/ci/dependabot/merge.test.sh
+	scripts/ci/dependabot/merge.sh
+	scripts/ci/dependabot/first-seen.sh
+	tests/ci/dependabot/**
+	.github/workflows/dependabot-merge.yml
+
 tests/docs/contributing-workflows.test.sh
 	CONTRIBUTING.md
 	.github/PULL_REQUEST_TEMPLATE.md
@@ -395,20 +406,10 @@ tests/workflows/build/reusable-rpm-wiring.test.sh
 	scripts/release/**
 	scripts/package/**
 
-tests/workflows/dependabot/dependabot-automerge.test.sh
-	.github/workflows/dependabot-automerge.yml
-	tests/lib/**
-	.github/scripts/release/**
-	scripts/build/**
-
 tests/workflows/dependabot/dependabot-config.test.sh
 	.github/dependabot.yml
 	scripts/build/**
 	scripts/package/images/**
-
-tests/workflows/dependabot/dependabot-rebase-only-behind.test.sh
-	.github/workflows/dependabot-automerge.yml
-	tests/lib/**
 
 tests/workflows/keyring/keyring-watch-alarm.test.sh
 	.github/workflows/keyring-watch.yml
