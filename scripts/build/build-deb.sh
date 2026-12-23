@@ -65,7 +65,7 @@ command -v go >/dev/null || { echo "no go to read the build info of the built po
 built="$(go version -m "$podman_src/bin/podman")" \
 	|| { echo "cannot read the build info of bin/podman" >&2; exit 1; }
 for want in '-trimpath=true' '-buildmode=pie' 'apparmor' 'seccomp' 'systemd'; do
-	printf '%s' "$built" | grep -q -- "$want" || { echo "the built podman lacks $want" >&2; exit 1; }
+	grep -q -- "$want" <<<"$built" || { echo "the built podman lacks $want" >&2; exit 1; }
 done
 make -C "$podman_src" install PREFIX=/usr DESTDIR="$stage" >&2
 # `install` does not put the shell completions in place; Debian's own package ships
@@ -180,10 +180,10 @@ fi
 # script, and under pipefail that stopped the build after the package was complete.
 : > "$work/elf"; : > "$work/dynamic"
 while IFS= read -r -d '' f; do
-	if file -b "$f" | grep -q '^ELF'; then
+	if grep -q '^ELF' < <(file -b "$f"); then
 		printf '%s\0' "$f" >> "$work/elf"
 		# ldd also refuses a static binary, so only what has a dynamic section goes to it.
-		if readelf -d "$f" 2>/dev/null | grep -q '(NEEDED)'; then printf '%s\0' "$f" >> "$work/dynamic"; fi
+		if grep -q '(NEEDED)' < <(readelf -d "$f" 2>/dev/null); then printf '%s\0' "$f" >> "$work/dynamic"; fi
 	fi
 done < <(find "$stage" -type f -print0)
 
@@ -191,7 +191,7 @@ done < <(find "$stage" -type f -print0)
 xargs -0 -r strip --strip-unneeded < "$work/elf"
 # A binary that still has debug sections means strip did not run: say so rather than ship 75 MB.
 while IFS= read -r -d '' f; do
-	! readelf -S "$f" 2>/dev/null | grep -q '\.debug_' || { echo "$f still has debug sections" >&2; exit 1; }
+	! grep -q '\.debug_' < <(readelf -S "$f" 2>/dev/null) || { echo "$f still has debug sections" >&2; exit 1; }
 done < "$work/elf"
 
 # The newest glibc symbol any binary asks for. libc6 has to be declared with it:

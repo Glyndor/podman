@@ -69,7 +69,7 @@ reset_old() { # <state: shipped|edited|deleted>
 }
 upgrade() { out="$(apt-get install -y "$new" < /dev/null 2>&1)"; rc=$?; }
 nothing_beside() { [ -z "$(ls "$policy".* /etc/containers/*.dpkg-* 2> /dev/null)" ]; }
-unprompted() { ! printf '%s\n' "$out" | grep -q -e 'Configuration file' -e 'conffile' -e 'end of file on stdin'; }
+unprompted() { ! grep -q -e 'Configuration file' -e 'conffile' -e 'end of file on stdin' <<<"$out"; }
 
 reset_old shipped || { echo "cannot go back to the published package" >&2; exit 1; }
 upgrade

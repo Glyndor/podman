@@ -45,7 +45,7 @@ esac
 # podman has podman-docker, which requires it.
 case "$family" in
 	fedora | el | suse)
-		printf '%s\n' "$requirers" | grep -q -x podman-docker \
+		grep -q -x podman-docker <<<"$requirers" \
 			|| { echo "the repositories do not list podman-docker among what requires podman, so the answer cannot be trusted" >&2; exit 1; } ;;
 esac
 

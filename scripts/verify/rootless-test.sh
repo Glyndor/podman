@@ -29,7 +29,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$(realpath "$deb")" 
 got="$(podman --version)"
 [ "$got" = "podman version $version" ] || { echo "version mismatch: $got" >&2; exit 1; }
 # The pasta that runs has to be the one in the package, not one the machine already had.
-dpkg -S "$(command -v pasta)" 2>/dev/null | grep -q '^podman:' \
+grep -q '^podman:' < <(dpkg -S "$(command -v pasta)" 2>/dev/null) \
 	|| { echo "pasta on this machine does not come from the package" >&2; exit 1; }
 
 work="$(mktemp -d)"

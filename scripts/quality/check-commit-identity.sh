@@ -40,14 +40,14 @@ flag() { # <sha> <what>
 while IFS= read -r sha; do
 	[ -n "$sha" ] || continue
 	author="$(git show -s --format='%ae' "$sha")"
-	printf '%s\n' "$author" | grep -qE "$allowed" || flag "$sha" "the author address"
+	grep -qE "$allowed" <<<"$author" || flag "$sha" "the author address"
 
 	# A merge has a committer worth reading: one GitHub makes carries GitHub's own
 	# address, and one made on a machine carries whatever that machine is set to.
 	parents="$(git show -s --format='%P' "$sha")"
 	if [ "${parents#* }" != "$parents" ]; then
 		committer="$(git show -s --format='%ce' "$sha")"
-		printf '%s\n' "$committer" | grep -qE "$allowed" || flag "$sha" "the committer address of a merge"
+		grep -qE "$allowed" <<<"$committer" || flag "$sha" "the committer address of a merge"
 	fi
 
 	# Every line of the whole message that starts like one of the two trailers, in any
@@ -66,7 +66,7 @@ while IFS= read -r sha; do
 		addrs="$(printf '%s\n' "${line#*:}" | grep -oE '[^<>[:space:]]+@[^<>[:space:]]+' || true)"
 		if [ -z "$addrs" ]; then flag "$sha" "a $key with no address"; continue; fi
 		while IFS= read -r addr; do
-			printf '%s\n' "$addr" | grep -qE "$allowed" || flag "$sha" "a $key address"
+			grep -qE "$allowed" <<<"$addr" || flag "$sha" "a $key address"
 		done <<< "$addrs"
 	done <<< "$(grep -iE '^(Signed-off-by|Co-authored-by):' <<< "$body" || true)"
 done <<< "$commits"

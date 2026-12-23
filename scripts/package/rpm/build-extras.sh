@@ -89,12 +89,12 @@ for name in ${wanted//,/ }; do
 	# libtool falls back to a dynamic link without a word when the static libc is missing, and a catatonit that needs this
 	# machine's libc does not start in the container that has another one.
 	if [ "$name" = catatonit ]; then
-		file -b "$tree/usr/libexec/catatonit/catatonit" | grep -q 'statically linked' \
+		grep -q 'statically linked' < <(file -b "$tree/usr/libexec/catatonit/catatonit") \
 			|| { echo "catatonit was not linked statically: $(file -b "$tree/usr/libexec/catatonit/catatonit")" >&2; exit 1; }
 	fi
 	find "$tree" \( -name '*.la' -o -name '*.a' \) -delete
 	find "$tree" -type f -print0 | while IFS= read -r -d '' f; do
-		if file -b "$f" | grep -q '^ELF'; then strip --strip-unneeded "$f"; fi
+		if grep -q '^ELF' < <(file -b "$f"); then strip --strip-unneeded "$f"; fi
 	done
 	top="$work/$name-rpm"
 	mkdir -p "$top"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
