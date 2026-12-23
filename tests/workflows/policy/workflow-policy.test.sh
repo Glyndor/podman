@@ -72,6 +72,22 @@ for path in sorted(glob.glob(f"{root}/*.yml") + glob.glob(f"{root}/*.yaml")):
             waited = set(re.findall(r"github\.event_name\s*==\s*'([a-z_]+)'", open(path).read()))
             for event in sorted(waited - events):
                 print(f"{name}: a condition waits for the event {event}, which the workflow does not trigger on")
+    elif rule == "retry-guard":
+        # The retry pass holds a token that starts runs and writes issues. The guard that keeps a
+        # run someone else woke from reaching that job must keep every one of these conditions.
+        if name == "scheduled-retry.yml":
+            cond = " ".join(str(((doc.get("jobs") or {}).get("retry") or {}).get("if", "")).split())
+            needed = [
+                "github.ref == 'refs/heads/main'",
+                "github.event_name != 'workflow_run'",
+                "github.event.workflow_run.event == 'schedule'",
+                "github.event.workflow_run.head_branch == 'main'",
+                "github.event.workflow_run.head_repository.full_name == github.repository",
+                "github.event.workflow_run.conclusion != 'success'",
+            ]
+            for needle in needed:
+                if needle not in cond:
+                    print(f"{name}: job retry has no guard: {needle}")
     elif rule == "timeouts":
         # The number says how long the job is allowed; the line above says why: what was
         # measured, or that nothing was and the number is a ceiling.
@@ -176,6 +192,17 @@ check "a comment that says neither is named" "release.yml:N: timeout-minutes has
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
 printf 'on:\n  push:\n    branches: ["develop"]\njobs: {}\n' > "$BAD/extra.yaml"
 check "a .yaml workflow is held to the rules" "extra.yaml: push triggers on branch develop" "$(violations branches "$BAD")"
+
+# --- the retry pass guard ------------------------------------------------------------
+check "the retry job's guard holds every condition" "" "$(violations retry-guard)"
+BAD2="$(mktemp -d)"
+cp "$HERE"/.github/workflows/scheduled-retry.yml "$BAD2/"
+python3 -c "import sys; p=sys.argv[1]; s=open(p).read(); assert \"github.ref == 'refs/heads/main' && \" in s; open(p,'w').write(s.replace(\"github.ref == 'refs/heads/main' && \", ''))" "$BAD2/scheduled-retry.yml"
+check "a retry job without the default-branch check is named" "scheduled-retry.yml: job retry has no guard: github.ref == 'refs/heads/main'" "$(violations retry-guard "$BAD2")"
+cp "$HERE"/.github/workflows/scheduled-retry.yml "$BAD2/"
+python3 -c "import sys; p=sys.argv[1]; s=open(p).read(); assert \"github.event.workflow_run.head_repository.full_name == github.repository &&\" in s; open(p,'w').write(s.replace(\"github.event.workflow_run.head_repository.full_name == github.repository &&\", ''))" "$BAD2/scheduled-retry.yml"
+check "a retry job that takes a run from a fork is named" "scheduled-retry.yml: job retry has no guard: github.event.workflow_run.head_repository.full_name == github.repository" "$(violations retry-guard "$BAD2")"
+rm -rf "$BAD2"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

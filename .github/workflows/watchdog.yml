@@ -277,6 +277,72 @@ jobs:
             gh issue create --title "$title" --label type:bug --label prio:P2 --label area:ci --body "$body"
           fi
 
+  # scheduled-retry.yml starts a failed scheduled run again once. If it stops firing, a failed run
+  # is neither started again nor reported, and nothing else notices. It fires every four hours, so
+  # one day without a finished scheduled run is a miss. Until the workflow has had that long to fire
+  # once, counted from the commit that added it, no run yet is not a miss.
+  scheduled-retry-freshness:
+    name: scheduled retry freshness
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    # Ceiling, not measured: one gh call, one git log and a script that reads them.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, for the commit that added scheduled-retry.yml.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Has the retry pass run in the last day
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAX_HOURS: "24"
+        run: |
+          runs="$RUNNER_TEMP/retry-runs.json"
+          if ! gh run list --workflow scheduled-retry.yml --event schedule --limit 20 \
+            --json createdAt,conclusion > "$runs"; then
+            echo "code=2" >> "$GITHUB_OUTPUT"
+            echo "::error::could not list the runs of scheduled-retry.yml"
+            exit 2
+          fi
+          # When the schedule began: the commit that added the workflow. Not found is
+          # left empty, and the script then reads it as a start it cannot decide on.
+          since="$(git log -1 --format=%ct --diff-filter=A -- .github/workflows/scheduled-retry.yml)"
+          set +e
+          bash scripts/monitoring/schedule-freshness.sh "$runs" "$(date +%s)" "$MAX_HOURS" "${since:-unknown}"
+          retry_stale=$?
+          set -e
+          echo "code=$retry_stale" >> "$GITHUB_OUTPUT"
+          exit "$retry_stale"
+
+      - name: Open an issue, or add to the one that is open
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CODE: ${{ steps.fresh.outputs.code }}
+        run: |
+          if [ "$CODE" = "1" ]; then
+            title="The retry of scheduled runs has stopped running"
+            body="scheduled-retry.yml has not finished a scheduled run in the last day, so a failed scheduled run would not be started again or reported. Check that the workflow is enabled. Run: $RUN_URL"
+          else
+            title="The retry pass's freshness check could not decide"
+            body="The check that scheduled-retry.yml still runs could not read its runs, a date in them, or when the workflow was added. Read the run: $RUN_URL"
+          fi
+          open="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$title" --label type:bug --label prio:P2 --label area:ci --body "$body"
+          fi
+
   # shellcheck and actionlint decide required checks and are pinned by version and sha256 in tests.yml and
   # reusable-workflow-lint.yml. Dependabot moves `uses:` pins and nothing else, so a version written as a value had no
   # update path: a frozen linter stays green while the releases after it fix bugs and learn new checks. The script compares
