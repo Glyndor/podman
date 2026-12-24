@@ -286,3 +286,5 @@ watchdog-retry-runs-cannot-be-listed	.github/workflows/watchdog.yml	if ! gh run 
 watchdog-a-stale-retry-fails-the-job	.github/workflows/watchdog.yml	exit "$retry_stale"	exit 0	tests/workflows/watchdog/watchdog-freshness.test.sh
 main-guard-the-head-must-be-develop	.github/workflows/reusable-main-guard.yml	if [ "$HEAD_REF" != "develop" ]; then	if false; then	tests/workflows/policy/workflows-contract.test.sh
 main-guard-the-head-must-be-in-this-repository	.github/workflows/reusable-main-guard.yml	if [ "$HEAD_REPO" != "$BASE_REPO" ]; then	if false; then	tests/workflows/policy/workflows-contract.test.sh
+watchdog-release-pr-runs-cannot-be-listed	.github/workflows/watchdog.yml	if ! gh run list --workflow release-pr.yml --event schedule --limit 20 \	if false && gh run list --workflow release-pr.yml --event schedule --limit 20 \	tests/workflows/watchdog/watchdog-freshness.test.sh
+watchdog-a-stale-release-pr-fails-the-job	.github/workflows/watchdog.yml	exit "$release_pr_stale"	exit 0	tests/workflows/watchdog/watchdog-freshness.test.sh

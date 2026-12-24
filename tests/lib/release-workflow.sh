@@ -34,18 +34,36 @@ if rule == "guard":
 elif rule == "environment":
     # A job that names a secret declares the environment whose policy releases it: the `if:` of a workflow is
     # a line a branch can delete, and the policy of an environment is not in the workflow. Every workflow of
-    # the directory is read, not only release.yml.
+    # the directory is read, not only release.yml. Each secret has the environment that releases it: the
+    # signing keys are released by `release`, the private key of the release app by `release-pr`. A secret
+    # the table does not name is named too: the table has to be complete, or a secret could be released by
+    # an environment whose policy says nothing about it.
     import glob, json, os
+    ENVIRONMENTS = {
+        "GLYNDOR_RELEASE_ED25519_KEY": "release",
+        "GLYNDOR_RELEASE_MLDSA65_KEY": "release",
+        "PODMAN_BOT_PRIVATE_KEY": "release-pr",
+    }
     for path in sorted(glob.glob(os.path.join(os.path.dirname(sys.argv[2]), "*.y*ml"))):
         for name, cfg in (yaml.safe_load(open(path))["jobs"] or {}).items():
             # Only inside an expression: `check-secrets.sh` is a file name, not a secret.
             names = [n for e in re.findall(r"\$\{\{.*?\}\}", json.dumps(cfg)) for n in re.findall(r"(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_]*)", e)]
             names = [n for n in names if n != "GITHUB_TOKEN"]
-            if names and not cfg.get("environment"):
-                print(f"{os.path.basename(path)}: job {name} names the secret {names[0]} and declares no environment")
-            if names and cfg.get("environment") != "release":
-                if cfg.get("environment"):
-                    print(f"{os.path.basename(path)}: job {name} names a secret and declares the environment {cfg['environment']!r}, not release")
+            # A secret the table does not name is named: the table has to be complete, or a
+            # secret could be released by an environment whose policy says nothing about it.
+            for secret in names:
+                if secret not in ENVIRONMENTS:
+                    print(f"{os.path.basename(path)}: job {name} names the secret {secret}, which no environment of this table releases")
+            # A job declares one environment, so the first secret that names one decides it.
+            known = [n for n in names if n in ENVIRONMENTS]
+            if not known:
+                continue
+            secret = known[0]
+            want = ENVIRONMENTS[secret]
+            if not cfg.get("environment"):
+                print(f"{os.path.basename(path)}: job {name} names the secret {secret} and declares no environment")
+            elif cfg.get("environment") != want:
+                print(f"{os.path.basename(path)}: job {name} names the secret {secret} and declares the environment {cfg['environment']!r}, not {want}")
 elif rule == "rehearsal":
     # A rehearsal reads no signing secret, attests nothing and creates nothing: the one job that
     # can hold a signing secret is sign, and it gives the step an empty string in a rehearsal.

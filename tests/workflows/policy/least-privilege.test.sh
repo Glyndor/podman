@@ -56,11 +56,13 @@ ALLOWED = {
     ("keyring-watch.yml", "compare", "contents"): "pushes the branch with the new upstream keys",
     ("keyring-watch.yml", "compare", "issues"): "opens the issue that links that branch",
     ("keyring-watch.yml", "health", "issues"): "opens the issue when too few keys stay valid",
+    ("release-pr.yml", "release", "issues"): "writes the issue of what waits for a person",
     ("scheduled-retry.yml", "retry", "actions"): "starts a failed scheduled run again",
     ("scheduled-retry.yml", "retry", "issues"): "writes the issue a person has to read",
     ("watchdog.yml", "alert", "issues"): "opens the issue when the release is behind upstream",
     ("watchdog.yml", "keyring-watch-freshness", "issues"): "opens the issue when the keyring watch stopped",
     ("watchdog.yml", "mutation-freshness", "issues"): "opens the issue when the mutation sweep stopped",
+    ("watchdog.yml", "release-pr-freshness", "issues"): "opens the issue when the release pull request pass stopped",
     ("watchdog.yml", "scheduled-retry-freshness", "issues"): "opens the issue when the retry pass stopped",
     ("watchdog.yml", "tool-versions", "issues"): "opens the issue when a pinned linter is behind upstream",
 }

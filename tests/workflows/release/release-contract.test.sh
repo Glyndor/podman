@@ -89,14 +89,21 @@ check "publish waits for the plan, for the signing and for the upgrade test of t
 check "sign runs whatever its needs ended as only if its condition says so, and it does not" "github.ref == 'refs/heads/main'" "$(gate release.yml sign if)"
 
 # --- the keys are released by an environment, not by a line of this file --------------
-check "every job that names a secret declares the environment release" "" "$(violations environment)"
+check "every job that names a secret declares the environment that releases it" "" "$(violations environment)"
 sabotage release.yml "    environment: release
 " "" "$BAD" >/dev/null 2>&1
 check "a signing job with no environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares no environment" "$(violations environment "$BAD")"
 sabotage release.yml "    environment: release
 " "    environment: staging
 " "$BAD" >/dev/null 2>&1
-check "one with another environment is named" "release.yml: job sign names a secret and declares the environment 'staging', not release" "$(violations environment "$BAD")"
+check "one with another environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares the environment 'staging', not release" "$(violations environment "$BAD")"
+sabotage release-pr.yml "    environment: release-pr
+" "    environment: release
+" "$BAD" >/dev/null 2>&1
+check "the private key of the release app in another environment is named" "release-pr.yml: job release names the secret PODMAN_BOT_PRIVATE_KEY and declares the environment 'release', not release-pr" "$(violations environment "$BAD")"
+sabotage release-pr.yml "    environment: release-pr
+" "" "$BAD" >/dev/null 2>&1
+check "the job that mints the app's token with no environment is named" "release-pr.yml: job release names the secret PODMAN_BOT_PRIVATE_KEY and declares no environment" "$(violations environment "$BAD")"
 mkdir -p "$WORK/other"; cp "$HERE"/.github/workflows/*.yml "$WORK/other/"
 python3 - "$WORK/other/tests.yml" <<'PY'
 import sys
@@ -110,7 +117,7 @@ import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 print(next(n for n, c in jobs.items() if "SOME_TOKEN" in str(c)), end="")
 PY
-) names the secret SOME_TOKEN and declares no environment" "$(violations environment "$WORK/other")"
+) names the secret SOME_TOKEN, which no environment of this table releases" "$(violations environment "$WORK/other")"
 
 # --- a rehearsal reads no secret and publishes nothing ---------------------------
 check "only sign reads a signing secret, and not in a rehearsal; the rehearsal can only read" "" "$(violations rehearsal)"

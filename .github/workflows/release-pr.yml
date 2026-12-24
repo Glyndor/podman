@@ -1,0 +1,69 @@
+name: Release pull request
+
+# Once a week it opens the release pull request from develop into main and lets GitHub merge it
+# with a merge commit when the checks the ruleset of main requires are green. It runs from main
+# alone: the schedule is read from the default branch, which is main, and a dispatch from another
+# branch must not open a pull request into main.
+on:
+  schedule:
+    - cron: "23 6 * * 1" # Monday, 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  # One pass at a time, so two passes cannot open two release pull requests at once, and a pass
+  # that is cancelled leaves the release pull request for the next one.
+  group: release-pr
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    # Only main opens the release pull request: a dispatch from another branch would open a
+    # pull request into main from a commit nobody merged.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    # Ceiling, not measured: the pass reads the branches and the pull request, opens it at
+    # most once and enables auto-merge; the six-hour default is what a hang would cost.
+    timeout-minutes: 15
+    # The environment whose policy releases the private key of the app. It admits the branch
+    # main only, and the guard above is the same rule inside this file.
+    environment: release-pr
+    permissions:
+      contents: read # the checkout of the scripts the pass runs
+      issues: write # the issue of what waits for a person
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The pull request is opened by an app and not by the workflow's own token: a pull request
+      # that a workflow opens with GITHUB_TOKEN waits for the approval of a person before its
+      # checks run, and a push that GITHUB_TOKEN makes starts no run at all. The token of the app
+      # is asked for with the two permissions the pull request needs and no other: without
+      # `permission-` it carries whatever the installation grants, and that lives on GitHub where
+      # this file cannot check it.
+      - name: Mint a token for the release app
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.PODMAN_BOT_APP_ID }}
+          private-key: ${{ secrets.PODMAN_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the release pull request and let GitHub merge it
+        env:
+          # The app's token opens the pull request and enables auto-merge; the token of the job
+          # writes the issue of what waits for a person, and the app holds no permission on
+          # issues.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ISSUE_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash ./scripts/ci/release/pr.sh

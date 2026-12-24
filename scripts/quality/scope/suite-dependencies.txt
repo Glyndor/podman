@@ -27,6 +27,7 @@ tests/ci/decide-build.test.sh -
 tests/ci/decide-package.test.sh -
 tests/ci/dependabot/first-seen.test.sh -
 tests/ci/dependabot/merge.test.sh -
+tests/ci/release/pr.test.sh -
 tests/docs/contributing-workflows.test.sh -
 tests/docs/verify-key-file.test.sh -
 tests/docs/verify-second-signature.test.sh -
