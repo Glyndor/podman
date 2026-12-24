@@ -208,7 +208,7 @@ check "the wait outlasts the longest chain of job ceilings, and the job outlasts
 sed 's/WAIT_SECONDS:-5400}/WAIT_SECONDS:-1500}/' "$SCRIPT" > "$WORK/short.sh"
 check "a wait shorter than the runs it waits for is named" "1" \
 	"$(short "$WORK/short.sh" "$HERE/.github/workflows" | grep -c 'is not longer than')"
-cp -r "$HERE/.github/workflows" "$WORK/workflows"
+cp -R "$HERE/.github/workflows" "$WORK/workflows"
 sed -i 's/^    timeout-minutes: 100$/    timeout-minutes: 30/' "$WORK/workflows/deprecations.yml"
 check "a job that ends before the wait does is named" "1" \
 	"$(short "$SCRIPT" "$WORK/workflows" | grep -c 'five minutes after its wait')"

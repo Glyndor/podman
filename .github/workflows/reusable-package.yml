@@ -218,7 +218,7 @@ jobs:
           docker run --rm \
             -v "$RUNNER_TEMP/rpms:/rpms:ro" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v "$RUNNER_TEMP/repo:/repo" "package-$ID" \
             bash /scripts/package/rpm/make-repo.sh /rpms /repo
-          cp -r "$RUNNER_TEMP/repo/repodata" "$RUNNER_TEMP/rpms/"
+          cp -R "$RUNNER_TEMP/repo/repodata" "$RUNNER_TEMP/rpms/"
       - name: Install it with the package manager on a clean image and over the distribution's Podman, and run containers
         run: |
           pv="$(bash scripts/package/package-version.sh "$VERSION")"

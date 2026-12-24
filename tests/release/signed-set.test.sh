@@ -44,8 +44,8 @@ check "a table that cannot be read writes no record, and says so" "1 absent 1" \
 	"$rc $([ -e "$WORK/rec" ] && echo present || echo absent) $(says 'the rpm rows of distros.txt cannot be read')"
 # A copy of the scripts whose recipe cannot be read: no record without it.
 mkdir -p "$WORK/copy/scripts"
-cp -r "$HERE/scripts/release" "$WORK/copy/scripts/release"
-cp -r "$HERE/scripts/package" "$WORK/copy/scripts/package"
+cp -R "$HERE/scripts/release" "$WORK/copy/scripts/release"
+cp -R "$HERE/scripts/package" "$WORK/copy/scripts/package"
 mkdir "$WORK/copy/scripts/build"; printf 'exit 1\n' > "$WORK/copy/scripts/build/recipe-id.sh"
 out="$(bash "$WORK/copy/scripts/release/signed-set.sh" components "$WORK/rec" 2>&1)"; rc=$?
 check "a recipe of the packages that cannot be read writes no record" "1 absent 1" \

@@ -95,7 +95,7 @@ variant() {
 	local name="$1" edit="$2" d a
 	shift 2
 	d="$WORK/v/$name"; mkdir "$d"
-	cp -r "$WORK/src" "$WORK/nv" "$WORK/aa" "$WORK/passt" "$d/"
+	cp -R "$WORK/src" "$WORK/nv" "$WORK/aa" "$WORK/passt" "$d/"
 	# shellcheck disable=SC2034 # the edit reads it
 	a="$d/passt/$A"
 	eval "$edit"

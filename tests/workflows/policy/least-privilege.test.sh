@@ -139,7 +139,7 @@ trap 'rm -rf "$BAD"' EXIT
 # change that does nothing is reported, so a rule is never judged against a copy that
 # still holds.
 fixture() {
-	rm -f "$BAD"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
+	rm -f "${BAD:?}"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
 	sed -i "$2" "$BAD/$1"
 	cmp -s "$BAD/$1" "$HERE/.github/workflows/$1" && echo "FIXTURE INERT: $1 $2"
 }
@@ -209,7 +209,7 @@ check "a reusable workflow of another repository is held to the same" \
 	"$(violations pins "$BAD")"
 
 # --- a workflow named .yaml is a workflow too ---------------------------------------
-rm -f "$BAD"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
+rm -f "${BAD:?}"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
 cat > "$BAD/extra.yaml" <<'YAML'
 on: push
 permissions:

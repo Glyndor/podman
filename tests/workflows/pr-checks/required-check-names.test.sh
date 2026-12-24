@@ -187,7 +187,7 @@ PY
 copy() { # <name>: the directory that holds the copy
 	rm -rf "$WORK/${1:?}"
 	mkdir -p "$WORK/$1/.github"
-	cp -r "$HERE/.github/workflows" "$WORK/$1/.github/workflows"
+	cp -R "$HERE/.github/workflows" "$WORK/$1/.github/workflows"
 	echo "$WORK/$1/.github/workflows"
 }
 

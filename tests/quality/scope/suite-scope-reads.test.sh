@@ -356,7 +356,7 @@ check "every file a suite of this repository reaches is covered by its entry" ""
 # reads a suite makes in each of the ways above.
 real="$WORK/real"
 mkdir -p "$real"
-cp -r "$HERE/scripts" "$HERE/tests" "$HERE/keyring" "$HERE/docs" "$HERE/.github" "$real/"
+cp -R "$HERE/scripts" "$HERE/tests" "$HERE/keyring" "$HERE/docs" "$HERE/.github" "$real/"
 cp "$HERE"/*.md "$real/"
 # without <suite> <pattern>: the map of the repository without that line of that
 # entry; stops loudly when the entry does not have it.

@@ -35,9 +35,9 @@ sign_stage() {
 	# as a file of this repository, and would ask every suite to depend on all of scripts/.
 	local name tree=scripts
 	mkdir -p "$1/$tree" "$2"
-	cp -r "$HERE/scripts/release" "$1/$tree/release"
-	cp -r "$HERE/scripts/package" "$1/$tree/package"
-	cp -r "$HERE/scripts/build" "$1/$tree/build"
+	cp -R "$HERE/scripts/release" "$1/$tree/release"
+	cp -R "$HERE/scripts/package" "$1/$tree/package"
+	cp -R "$HERE/scripts/build" "$1/$tree/build"
 	: > "$2/podman_${3}_amd64.deb"
 	: > "$2/podman_${3}_arm64.deb"
 	while IFS= read -r name; do fake_rpm "$2/$name"; done <<< "$(rpm_names "$3")"

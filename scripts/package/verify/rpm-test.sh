@@ -147,7 +147,7 @@ fi
 
 repo="$(mktemp -d)"
 cp "$rpms"/*.rpm "$repo/"
-[ ! -d "$rpms/repodata" ] || cp -r "$rpms/repodata" "$repo/"
+[ ! -d "$rpms/repodata" ] || cp -R "$rpms/repodata" "$repo/"
 check "the packages are put in a repository the package manager reads" pm_add_repo "$repo"
 # What the update does depends on what the distribution has: an update replaces its podman where it has one, and where it
 # has buildah and skopeo but no podman (Amazon Linux 2023) an update has nothing to replace and installs nothing, so the

@@ -106,7 +106,7 @@ trap 'rm -rf "$BAD"' EXIT
 # that still holds.
 copy_tree() {
 	rm -rf "$BAD"/.github "$BAD"/CONTRIBUTING.md; mkdir -p "$BAD/.github"
-	cp -r "$HERE/.github/workflows" "$BAD/.github/"; cp "$HERE/.github/PULL_REQUEST_TEMPLATE.md" "$BAD/.github/"
+	cp -R "$HERE/.github/workflows" "$BAD/.github/"; cp "$HERE/.github/PULL_REQUEST_TEMPLATE.md" "$BAD/.github/"
 	cp "$HERE/CONTRIBUTING.md" "$BAD/"
 }
 fixture() {
@@ -121,30 +121,30 @@ open(path, "w").write(text.replace(old, new))
 PY
 }
 
-SC_VER_TESTS='SHELLCHECK_VERSION: v0.11.0'
-SC_SHA_TESTS='SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198'
-SC_VER_LINT='default: "v0.11.0"'
-SC_SHA_LINT='default: "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"'
+SC_VER_TESTS='SHELLCHECK_VERSION: v0.12.0'
+SC_SHA_TESTS='SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754'
+SC_VER_LINT='default: "v0.12.0"'
+SC_SHA_LINT='default: "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"'
 OTHER_SHA=1111111111111111111111111111111111111111111111111111111111111111
 
 check "every pin of shellcheck and actionlint agrees, and the documents name the one CI uses" "" "$(violations "$HERE")"
 
 # --- the two pins of shellcheck ----------------------------------------------------------
-fixture .github/workflows/tests.yml "$SC_VER_TESTS" 'SHELLCHECK_VERSION: v0.12.0'
+fixture .github/workflows/tests.yml "$SC_VER_TESTS" 'SHELLCHECK_VERSION: v0.11.0'
 check "a version moved in tests.yml and not in the reusable is named, with where each is" \
-	"shellcheck: the version is not the same everywhere: v0.11.0 in reusable-workflow-lint.yml; v0.12.0 in tests.yml" \
-	"$(violations "$BAD" | grep '^shellcheck:')"
-fixture .github/workflows/reusable-workflow-lint.yml "$SC_VER_LINT" 'default: "v0.12.0"'
-check "and the other way round" \
 	"shellcheck: the version is not the same everywhere: v0.11.0 in tests.yml; v0.12.0 in reusable-workflow-lint.yml" \
+	"$(violations "$BAD" | grep '^shellcheck:')"
+fixture .github/workflows/reusable-workflow-lint.yml "$SC_VER_LINT" 'default: "v0.11.0"'
+check "and the other way round" \
+	"shellcheck: the version is not the same everywhere: v0.11.0 in reusable-workflow-lint.yml; v0.12.0 in tests.yml" \
 	"$(violations "$BAD" | grep '^shellcheck:')"
 fixture .github/workflows/tests.yml "$SC_SHA_TESTS" "SHELLCHECK_SHA256: $OTHER_SHA"
 check "a hash that differs between the two is named" \
-	"shellcheck: the sha256 is not the same everywhere: $OTHER_SHA in tests.yml; 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 in reusable-workflow-lint.yml" \
+	"shellcheck: the sha256 is not the same everywhere: $OTHER_SHA in tests.yml; 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 in reusable-workflow-lint.yml" \
 	"$(violations "$BAD")"
 fixture .github/workflows/reusable-workflow-lint.yml "$SC_SHA_LINT" "default: \"$OTHER_SHA\""
 check "and in the reusable" \
-	"shellcheck: the sha256 is not the same everywhere: $OTHER_SHA in reusable-workflow-lint.yml; 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 in tests.yml" \
+	"shellcheck: the sha256 is not the same everywhere: $OTHER_SHA in reusable-workflow-lint.yml; 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 in tests.yml" \
 	"$(violations "$BAD")"
 
 # --- a pin that is gone, or is not one ----------------------------------------------------
@@ -186,13 +186,13 @@ check "a second copy of the actionlint pin that disagrees is named" \
 	"actionlint: the version is not the same everywhere: v1.7.1 in tests.yml; v1.7.12 in reusable-workflow-lint.yml" "$(violations "$BAD")"
 
 # --- the documents ----------------------------------------------------------------------------
-fixture CONTRIBUTING.md 'shellcheck 0.11.0 (the version CI pins)' 'shellcheck 0.10.0 (the version CI pins)'
+fixture CONTRIBUTING.md 'shellcheck 0.12.0 (the version CI pins)' 'shellcheck 0.10.0 (the version CI pins)'
 check "CONTRIBUTING.md naming another version than the one CI pins is named" \
-	"CONTRIBUTING.md: says shellcheck 0.10.0 is what CI pins, and the workflows pin v0.11.0" "$(violations "$BAD")"
-fixture .github/PULL_REQUEST_TEMPLATE.md '(shellcheck v0.11.0, the version CI pins)' '(shellcheck v0.9.0, the version CI pins)'
+	"CONTRIBUTING.md: says shellcheck 0.10.0 is what CI pins, and the workflows pin v0.12.0" "$(violations "$BAD")"
+fixture .github/PULL_REQUEST_TEMPLATE.md '(shellcheck v0.12.0, the version CI pins)' '(shellcheck v0.9.0, the version CI pins)'
 check "so is the pull request template" \
-	".github/PULL_REQUEST_TEMPLATE.md: says shellcheck 0.9.0 is what CI pins, and the workflows pin v0.11.0" "$(violations "$BAD")"
-fixture CONTRIBUTING.md 'shellcheck 0.11.0 (the version CI pins)' 'shellcheck (the version CI pins)'
+	".github/PULL_REQUEST_TEMPLATE.md: says shellcheck 0.9.0 is what CI pins, and the workflows pin v0.12.0" "$(violations "$BAD")"
+fixture CONTRIBUTING.md 'shellcheck 0.12.0 (the version CI pins)' 'shellcheck (the version CI pins)'
 check "a document that stops naming the version is named too" \
 	"CONTRIBUTING.md: names the pinned shellcheck 0 time(s), not once" "$(violations "$BAD")"
 

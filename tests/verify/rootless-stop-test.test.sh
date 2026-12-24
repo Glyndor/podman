@@ -111,7 +111,7 @@ hung=""
 run() { # [NAME=value ...]: sets $rc and $out; every case starts from a machine at rest
 	rc=0
 	[ -z "$hung" ] || { rc=124; out="not run: an earlier case did not finish"; return; }
-	rm -f "$STATE"/*; : > "$WORK/calls"; rm -rf "$WORK/tmp"; mkdir "$WORK/tmp"
+	rm -f "${STATE:?}"/*; : > "$WORK/calls"; rm -rf "$WORK/tmp"; mkdir "$WORK/tmp"
 	out="$(timeout 5 env PATH="$B:$PATH" CALLS="$WORK/calls" STATE="$STATE" TMPDIR="$WORK/tmp" DENIED="$DENIED" OTHER="$OTHER" \
 		REAL_CAT="$(command -v cat)" REAL_SLEEP="$(command -v sleep)" FAKE= FAKE_KERNEL= "$@" bash "$SCRIPT" 2>&1 </dev/null)" || rc=$?
 	[ "$rc" -ne 124 ] || hung=1
@@ -131,7 +131,7 @@ without() { # <tool>: sets $rc and $out for a run on a machine that lacks it
 	mkdir "$dir"
 	for t in id busybox aa-enabled curl pgrep podman dmesg journalctl sudo sleep; do [ "$t" = "$1" ] || cp "$B/$t" "$dir/$t"; done
 	for t in mktemp cp seq tr grep tail date cat rm mkdir kill dirname; do ln -s "$(command -v "$t")" "$dir/$t"; done
-	rm -f "$STATE"/*; : > "$WORK/calls"
+	rm -f "${STATE:?}"/*; : > "$WORK/calls"
 	rc=0; out="$(timeout 5 env PATH="$dir" CALLS="$WORK/calls" STATE="$STATE" TMPDIR="$WORK/tmp" REAL_SLEEP="$(command -v sleep)" FAKE= FAKE_KERNEL= \
 		"$(command -v bash)" "$SCRIPT" 2>&1 </dev/null)" || rc=$?
 }
@@ -152,7 +152,7 @@ check "another container running: refused with 2, and it names it" "2 1 1" \
 	"$rc $(said 'this user has running containers') $(said '0a3c973d42c4')"
 check "and no network was created" 0 "$(called '^podman network create')"
 
-rm -f "$STATE"/*; sleep 60 >/dev/null 2>&1 & echo $! > "$STATE/pasta.pid"
+rm -f "${STATE:?}"/*; sleep 60 >/dev/null 2>&1 & echo $! > "$STATE/pasta.pid"
 : > "$WORK/calls"; rc=0
 out="$(timeout 5 env PATH="$B:$PATH" CALLS="$WORK/calls" STATE="$STATE" TMPDIR="$WORK/tmp" REAL_CAT="$(command -v cat)" REAL_SLEEP="$(command -v sleep)" FAKE= FAKE_KERNEL= bash "$SCRIPT" 2>&1 </dev/null)" || rc=$?
 check "a pasta that was already there: refused with 2, and it names it" "2 1 1" \

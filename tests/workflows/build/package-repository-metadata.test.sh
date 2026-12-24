@@ -46,7 +46,7 @@ if '-v "$RUNNER_TEMP/rpms:/rpms:ro"' not in run:
     print("the packages are not mounted read-only")
 if '-v "$GITHUB_WORKSPACE/scripts:/scripts:ro"' not in run:
     print("the scripts are not mounted read-only")
-if 'cp -r "$RUNNER_TEMP/repo/repodata" "$RUNNER_TEMP/rpms/"' not in run:
+if 'cp -R "$RUNNER_TEMP/repo/repodata" "$RUNNER_TEMP/rpms/"' not in run:
     print("the metadata is not put beside the packages")
 if "createrepo" in steps[proof]["run"]:
     print("the proof makes a repository of its own")
@@ -58,7 +58,7 @@ check "the repository is made after the build, before the proof, in the image of
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-for broken in 'make-repo.sh /rpms /repo|bash /scripts/package/rpm/make-repo.sh /rpms /repo' 'writable packages|-v "$RUNNER_TEMP/rpms:/rpms:ro" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v|-v "$RUNNER_TEMP/rpms:/rpms" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v' 'metadata not copied|cp -r "$RUNNER_TEMP/repo/repodata" "$RUNNER_TEMP/rpms/"'; do
+for broken in 'make-repo.sh /rpms /repo|bash /scripts/package/rpm/make-repo.sh /rpms /repo' 'writable packages|-v "$RUNNER_TEMP/rpms:/rpms:ro" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v|-v "$RUNNER_TEMP/rpms:/rpms" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" -v' 'metadata not copied|cp -R "$RUNNER_TEMP/repo/repodata" "$RUNNER_TEMP/rpms/"'; do
 	name="${broken%%|*}"; rest="${broken#*|}"; text="${rest%%|*}"; new=""; [ "$rest" = "$text" ] || new="${rest#*|}"
 	python3 - "$HERE/.github/workflows/reusable-package.yml" "$WORK/broken.yml" "$text" "$new" <<'PY'
 import sys
