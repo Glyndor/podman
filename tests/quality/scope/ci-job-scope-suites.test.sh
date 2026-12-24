@@ -123,7 +123,7 @@ check "the message is the one the resolver's design asks for" "1" \
 check "the scope is smaller than the whole" "1" \
 	"$([ "$(selected)" -lt "$TOTAL" ] && echo 1 || echo 0)"
 check "the scope names as many suites as the file holds" "1" \
-	"$(printf '%s\n' "$out" | sed -n 's/^scope: \([0-9]*\) of .*/\1/p' | grep -qxF "$(selected)" && echo 1 || echo 0)"
+	"$(names="$(printf '%s\n' "$out" | sed -n 's/^scope: \([0-9]*\) of .*/\1/p')" && grep -qxF "$(selected)" <<<"$names" && echo 1 || echo 0)"
 check "the wheel is not installed when no suite that needs it runs" "1" \
 	"$(grep -c '^mldsa=false$' "$R/output")"
 
