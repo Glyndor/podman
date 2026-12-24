@@ -159,6 +159,19 @@ elif rule == "pr-token":
     for step in jobs["release"]["steps"]:
         if "steps.app.outputs.token" in json.dumps(step) and step.get("name") != RUN:
             print(f"release-pr.yml: step {step.get('name')!r} reads the token of the app outside the run that opens the pull request")
+elif rule == "pr-app":
+    # The token of the release app is minted by the one step that names the app by its client id, read from the variable of
+    # the repository. The action deprecates app-id: a step that passes it is refused here, and so is any other client id.
+    MINT = "Mint a token for the release app"
+    mint = [s for s in jobs["release"]["steps"] if s.get("name") == MINT]
+    if len(mint) != 1:
+        print(f"release-pr.yml: no step named {MINT!r} mints the token of the app")
+    else:
+        w = mint[0].get("with") or {}
+        if "app-id" in w:
+            print("release-pr.yml: the token step of the app passes app-id, which the action deprecates; it passes client-id")
+        if w.get("client-id") != "${{ vars.PODMAN_BOT_CLIENT_ID }}":
+            print(f"release-pr.yml: the token step of the app does not take client-id from vars.PODMAN_BOT_CLIENT_ID; it takes {w.get('client-id')!r}")
 elif rule == "rehearsal":
     # A rehearsal reads no signing secret, attests nothing and creates nothing: the one job that
     # can hold a signing secret is sign, and it gives the step an empty string in a rehearsal.
