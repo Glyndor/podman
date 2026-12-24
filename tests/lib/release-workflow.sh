@@ -24,7 +24,36 @@ EXTRA = {"publish": " && needs.plan.outputs.dry_run != 'true'", "rehearsal": " &
 # (reads_secrets): change the two together. An expression is the body of an expression written in double braces, in any
 # string of the node, and the whole value of every `if:`. A mention of the context, in any case, that does not name one
 # secret is read as the whole context. A string literal that contains the word counts too: failing closed there is accepted.
-EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+# The body of every expression in a string. An expression runs from its opening to the first closing pair outside a
+# single-quoted literal (a quote is doubled inside one), and one that never closes runs to the end of the string: what
+# does not parse is read as an expression, so the rule fails closed. The opening is built from parts so that this text
+# holds none. Scanned by hand, in one pass: a regular expression for this backtracks exponentially on a run of quotes.
+OPEN = "$" + "{{"
+def bodies(text):
+    out, at = [], 0
+    while True:
+        start = text.find(OPEN, at)
+        if start < 0:
+            return out
+        k, quoted, end = start + len(OPEN), False, len(text)
+        while k < len(text):
+            c = text[k]
+            if quoted:
+                if c == "'":
+                    if text.startswith("'", k + 1):
+                        k += 2
+                        continue
+                    quoted = False
+            elif c == "'":
+                quoted = True
+            elif text.startswith("}}", k):
+                end = k
+                break
+            k += 1
+        out.append(text[start + len(OPEN):end])
+        if end >= len(text):
+            return out
+        at = end + 2
 MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])", re.I)
 # A secret named one by one: `secrets.NAME`, or the context with a quoted literal in brackets, spaces allowed. The NAME
 # is kept as written.
@@ -43,7 +72,7 @@ def strings(node):
 def expressions(node):
     out = []
     for text in strings(node):
-        out.extend(EXPR.findall(text))
+        out.extend(bodies(text))
     stack = [node]
     while stack:
         cur = stack.pop()

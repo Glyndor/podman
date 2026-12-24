@@ -140,9 +140,38 @@ jobs:
           # any string of the job or of the workflow's env, and the whole value of every `if:`, which needs no braces.
           # Plain run text is not an expression. A string literal that contains the word counts as well: failing closed
           # there is accepted. A job that declares `secrets: inherit` holds every secret. tests/lib/release-workflow.sh
-          # reads the same expressions with the same mention (EXPR, MENTION, expressions, reads_secrets): change the two
+          # reads the same expressions with the same mention (bodies, MENTION, expressions, reads_secrets): change the two
           # together.
-          EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+          # The body of every expression in a string. An expression runs from its opening to the first closing pair outside a
+          # single-quoted literal (a quote is doubled inside one), and one that never closes runs to the end of the string: what
+          # does not parse is read as an expression, so the rule fails closed. The opening is built from parts so that this text
+          # holds none. Scanned by hand, in one pass: a regular expression for this backtracks exponentially on a run of quotes.
+          OPEN = "$" + "{{"
+          def bodies(text):
+              out, at = [], 0
+              while True:
+                  start = text.find(OPEN, at)
+                  if start < 0:
+                      return out
+                  k, quoted, end = start + len(OPEN), False, len(text)
+                  while k < len(text):
+                      c = text[k]
+                      if quoted:
+                          if c == "'":
+                              if text.startswith("'", k + 1):
+                                  k += 2
+                                  continue
+                              quoted = False
+                      elif c == "'":
+                          quoted = True
+                      elif text.startswith("}}", k):
+                          end = k
+                          break
+                      k += 1
+                  out.append(text[start + len(OPEN):end])
+                  if end >= len(text):
+                      return out
+                  at = end + 2
           MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])", re.I)
 
           def strings(node):
@@ -160,7 +189,7 @@ jobs:
           def expressions(node):
               out = []
               for text in strings(node):
-                  out.extend(EXPR.findall(text))
+                  out.extend(bodies(text))
               stack = [node]
               while stack:
                   cur = stack.pop()

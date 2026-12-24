@@ -167,6 +167,8 @@ PY
 planted "$WORK/planted-upper" "SECRETS['GLYNDOR_RELEASE_ED25519_KEY']"
 check "a job that reads a signing key as SECRETS['NAME'] is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-upper")"
 planted "$WORK/planted-star" "secrets.*"
+planted "$WORK/planted-brace" "format('}}', secrets.GLYNDOR_RELEASE_ED25519_KEY)"
+check "a job that reads a signing key after a literal with closing braces is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-brace")"
 check "a job that reads the secrets through a filter is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-star")"
 mkdir -p "$WORK/probe"; cp "$HERE"/.github/workflows/*.yml "$WORK/probe/"
 python3 - "$WORK/probe/release.yml" <<'PY'

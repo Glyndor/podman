@@ -297,3 +297,4 @@ release-pr-unreadable-pull-request-again-not-named	scripts/ci/release/pr.sh	echo
 release-pr-auto-not-enabled-is-taken-as-enabled	scripts/ci/release/pr.sh	auto="no"	auto="yes"	tests/ci/release/pr.test.sh
 release-pr-unreadable-closer-taken-as-the-app	scripts/ci/release/pr.sh	closer="an unknown user"	closer="$APP"	tests/ci/release/pr-hold.test.sh
 lint-secret-context-seen-only-by-spelling	.github/workflows/reusable-workflow-lint.yml	MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])", re.I)	MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])")	tests/workflows/policy/workflow-lint-pins-actionlint.test.sh
+lint-expression-cut-at-the-first-braces	.github/workflows/reusable-workflow-lint.yml	out.extend(bodies(text))	out.extend(re.findall(r"\$\{\{(.*?)\}\}", text, re.S))	tests/workflows/policy/workflow-lint-pins-actionlint.test.sh

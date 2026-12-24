@@ -144,6 +144,17 @@ if step reusable-workflow-lint.yml workflow-lint "name=A job holding a secret mu
 	check "a job holding a secret with spaces inside the brackets that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
 	held_by "    if: secrets.TOKEN != ''\n"
 	check "a job whose if: reads a secret without braces, and installs, is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ format('{{{0}}}', secrets.TOKEN) }}\n"
+	check "a job holding a secret after a literal that contains closing braces, and installs, is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ secrets.TOKEN\n"
+	check "a job holding a secret in an expression that never closes, and installs, is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ format('it''s }}', secrets.TOKEN) }}\n"
+	check "a job holding a secret after a literal with a doubled quote, and installs, is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ format('}} secrets', needs.x.outputs.y) }}\n"
+	check "a literal that contains closing braces and the word secrets counts, and installs, is refused (fail closed)" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ format('}}', needs.build.outputs.secrets_ready) }}\n"
+	check "a literal with closing braces and an output called secrets_ready, and installs, passes" "0 1" \
+		"$rc $(says 'tooling-isolation: no job holding a secret installs third-party tooling.')"
 	held_by "    env:\n      T: \${{ needs.build.outputs.secrets_ready }}\n"
 	check "a job whose expression names an output called secrets_ready, and installs, passes" "0 1" \
 		"$rc $(says 'tooling-isolation: no job holding a secret installs third-party tooling.')"
