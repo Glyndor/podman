@@ -151,6 +151,36 @@ sabotage release.yml "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_r
 sed -i "s/secrets\.GLYNDOR_RELEASE_MLDSA65_KEY || ''/secrets['GLYNDOR_RELEASE_MLDSA65_KEY'] || ''/" "$BAD/release.yml" # the second key, on this copy only
 check "the signing step that reads both keys by the index syntax is still the one reader, and not read in a rehearsal" "" "$(violations rehearsal "$BAD")"
 
+# The context in any case, read by index or as a whole, is a reader of a signing key the way the dot syntax is.
+planted() { # <dir> <expression>: a copy of the workflows with a job that reads the expression, in environment release
+	rm -rf "$1"; mkdir -p "$1"; cp "$HERE"/.github/workflows/*.yml "$1/"
+	python3 - "$1/release.yml" "$2" <<'PY'
+import sys
+p, expr = sys.argv[1:3]
+t = open(p).read()
+job = ("  helper:\n    environment: release\n    env:\n      KEY: ${{ " + expr + " }}\n"
+       "    steps:\n      - run: pip install --quiet requests\n")
+assert t.count("\n  sign:\n") == 1
+open(p, "w").write(t.replace("\n  sign:\n", "\n" + job + "\n  sign:\n"))
+PY
+}
+planted "$WORK/planted-upper" "SECRETS['GLYNDOR_RELEASE_ED25519_KEY']"
+check "a job that reads a signing key as SECRETS['NAME'] is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-upper")"
+planted "$WORK/planted-star" "secrets.*"
+check "a job that reads the secrets through a filter is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-star")"
+mkdir -p "$WORK/probe"; cp "$HERE"/.github/workflows/*.yml "$WORK/probe/"
+python3 - "$WORK/probe/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+i = t.index("\n  sign:\n")
+j = t.index("    steps:\n", i) + len("    steps:\n")
+step = ("      - name: Probe\n        env:\n          K: ${{ SECRETS['GLYNDOR_RELEASE_ED25519_KEY'] }}\n"
+        "        run: pip install --quiet requests\n")
+open(p, "w").write(t[:j] + step + t[j:])
+PY
+check "a signing step that reads its key as SECRETS['NAME'] and installs is named by the isolation rule" "sign: Probe installs or builds an environment with a key in the environment" "$(violations isolation "$WORK/probe")"
+
 # --- a rehearsal reads no secret and publishes nothing ---------------------------
 check "only sign reads a signing secret, and not in a rehearsal; the rehearsal can only read" "" "$(violations rehearsal)"
 sabotage release.yml "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_run != 'true' && secrets.GLYNDOR_RELEASE_ED25519_KEY || '' }}" "GLYNDOR_RELEASE_ED25519_KEY: \${{ secrets.GLYNDOR_RELEASE_ED25519_KEY }}" "$BAD" >/dev/null 2>&1

@@ -125,6 +125,34 @@ if step reusable-workflow-lint.yml workflow-lint "name=A job holding a secret mu
 	check "a job holding the secrets as a whole that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
 	isolate "$(printf 'jobs:\n  j:\n    secrets: inherit\n    steps:\n      - run: |\n          pip install --quiet requests\n')"
 	check "a job that hands every secret to the workflow it calls and installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	# The spellings GitHub's expression language accepts beyond those: the context in any case, a filter, a computed
+	# index, spaces inside the brackets, and an if: that needs no braces. Each one holds a secret. The last three read
+	# no secret, and pass: the word in a name, and the word in the shell text of a run.
+	installs='    steps:\n      - run: |\n          pip install --quiet requests\n'
+	held_by() { # <the job's lines before its steps, with \n escapes>: a job that installs, and is refused
+		isolate "$(printf 'jobs:\n  j:\n%b%b' "$1" "$installs")"
+	}
+	held_by "    env:\n      T: \${{ SECRETS.GLYNDOR_RELEASE_ED25519_KEY }}\n"
+	check "a job holding a secret as SECRETS.NAME that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ toJson(secrets) }}\n"
+	check "a job holding the secrets through toJson, with a lower-case j, that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ secrets[format('{0}_KEY', matrix.name)] }}\n"
+	check "a job holding a secret through a computed index that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ secrets.* }}\n"
+	check "a job holding the secrets through a filter that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ secrets [ 'TOKEN' ] }}\n"
+	check "a job holding a secret with spaces inside the brackets that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    if: secrets.TOKEN != ''\n"
+	check "a job whose if: reads a secret without braces, and installs, is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	held_by "    env:\n      T: \${{ needs.build.outputs.secrets_ready }}\n"
+	check "a job whose expression names an output called secrets_ready, and installs, passes" "0 1" \
+		"$rc $(says 'tooling-isolation: no job holding a secret installs third-party tooling.')"
+	held_by "    env:\n      T: \${{ env.MY_SECRETS }}\n"
+	check "a job whose expression names an env called MY_SECRETS, and installs, passes" "0 1" \
+		"$rc $(says 'tooling-isolation: no job holding a secret installs third-party tooling.')"
+	isolate "$(printf 'jobs:\n  j:\n    steps:\n      - run: |\n          echo the secrets are kept elsewhere\n          pip install --quiet requests\n')"
+	check "a run whose shell text says secrets, outside any expression, holds none and passes" "0 1" \
+		"$rc $(says 'tooling-isolation: no job holding a secret installs third-party tooling.')"
 	# One case per installer the rule knows, each paired with the same line in a job
 	# that holds no secret, so a refusal is the installer's and not the fixture's.
 	installer() { # <command>: the same step with and without a secret in its job

@@ -19,24 +19,51 @@ with open(path) as fh:
 GUARD = "github.ref == 'refs/heads/main'"
 # publish never runs in a rehearsal, and the check that ends a rehearsal runs only in one.
 EXTRA = {"publish": " && needs.plan.outputs.dry_run != 'true'", "rehearsal": " && needs.plan.outputs.dry_run == 'true'"}
-# The ways a workflow names a secret, shared by every rule that decides whether a job holds one. The same forms are
-# read by the tooling-isolation rule in .github/workflows/reusable-workflow-lint.yml (SECRET_RE, which is a regular
-# expression of its own, because that workflow cannot import this file): change the two together.
-# The two ways an expression names one secret: `secrets.NAME` and `secrets['NAME']` (the quotes of the second
-# reach this text as ' or as \", after json.dumps), and the way it names them all: `toJSON(secrets)`,
-# `secrets[<expression>]`, `secrets.*`.
-ONE = r"(?<![\w.-])secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'|\\\")([A-Za-z_][A-Za-z0-9_]*)(?:'|\\\")\s*\])"
+# The ways a workflow names a secret, shared by every rule that decides whether a job holds one. The same expressions
+# and the same mention are read by the tooling-isolation rule in .github/workflows/reusable-workflow-lint.yml
+# (reads_secrets): change the two together. An expression is the body of an expression written in double braces, in any
+# string of the node, and the whole value of every `if:`. A mention of the context, in any case, that does not name one
+# secret is read as the whole context. A string literal that contains the word counts too: failing closed there is accepted.
+EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])", re.I)
+# A secret named one by one: `secrets.NAME`, or the context with a quoted literal in brackets, spaces allowed. The NAME
+# is kept as written.
+NAMED = re.compile(r"""(?<![\w.-])secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\s*\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\])""", re.I)
+def strings(node):
+    # Every string of a document, keys too, so that no place of a node can hide an expression.
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield str(key)
+            yield from strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value)
+    elif isinstance(node, str):
+        yield node
 def expressions(node):
-    # Only inside an expression: `check-secrets.sh` is a file name, not a secret.
-    return re.findall(r"\$\{\{.*?\}\}", json.dumps(node))
+    out = []
+    for text in strings(node):
+        out.extend(EXPR.findall(text))
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            for key, value in cur.items():
+                if key == "if" and isinstance(value, str):
+                    out.append(value)
+                stack.append(value)
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return out
 def named(node):
-    return [n for e in expressions(node) for a, b in re.findall(ONE, e) for n in [a or b] if n != "GITHUB_TOKEN"]
+    return [a or b for e in expressions(node) for a, b in NAMED.findall(e) if (a or b) != "GITHUB_TOKEN"]
 def whole(node):
-    # What is left of an expression once every secret it names one by one is taken out.
-    return any(re.search(r"(?<![\w.-])secrets(?![\w-])", re.sub(ONE, "", e)) for e in expressions(node))
+    # A mention left once every secret named one by one is taken out: the bare context, a filter, a computed index, or
+    # the context as an argument of a function.
+    return any(MENTION.search(NAMED.sub("", e)) for e in expressions(node))
 def signing(node):
     # A signing secret of this repository, named one by one or read as a whole.
-    return whole(node) or any(n.startswith("GLYNDOR_RELEASE") for n in named(node))
+    return whole(node) or any(n.upper().startswith("GLYNDOR_RELEASE") for n in named(node))
 
 if rule == "guard":
     # plan, sign and publish always, and any other job that can write to the repository:

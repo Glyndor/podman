@@ -134,16 +134,47 @@ jobs:
 
           import yaml
 
-          # A job holds a secret when an expression names one, by its name after a
-          # dot or by its name in an index with either quote, or when it reads the
-          # whole object of secrets through a call to toJSON or through an index that
-          # is an expression. A job that declares `secrets: inherit` holds every one
-          # of them. The forms are spelled out in no comment here, because this step
-          # reads its own text. tests/lib/release-workflow.sh reads the same forms
-          # (ONE, whole) for the release rules: change the two together.
-          SECRET_RE = re.compile(
-              r"(?<!\w)(?:secrets(?:\.[A-Za-z_]\w*|\[\s*(?:['\"][A-Za-z_]\w*['\"]|[^\]\s]+)\s*\])|toJSON\(\s*secrets\s*\))"
-          )
+          # A job reads a secret when an expression of the job mentions the secrets context, in any case and in any
+          # form: `secrets.X`, `SECRETS['X']`, `secrets [ 'X' ]`, `secrets.*`, a computed index, or the context as an
+          # argument of a function. The expressions are the bodies of the expressions written in double braces, in
+          # any string of the job or of the workflow's env, and the whole value of every `if:`, which needs no braces.
+          # Plain run text is not an expression. A string literal that contains the word counts as well: failing closed
+          # there is accepted. A job that declares `secrets: inherit` holds every secret. tests/lib/release-workflow.sh
+          # reads the same expressions with the same mention (EXPR, MENTION, expressions, reads_secrets): change the two
+          # together.
+          EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+          MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])", re.I)
+
+          def strings(node):
+              # Every string of a document, keys too, so that no place of a job can hide an expression.
+              if isinstance(node, dict):
+                  for key, value in node.items():
+                      yield str(key)
+                      yield from strings(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      yield from strings(value)
+              elif isinstance(node, str):
+                  yield node
+
+          def expressions(node):
+              out = []
+              for text in strings(node):
+                  out.extend(EXPR.findall(text))
+              stack = [node]
+              while stack:
+                  cur = stack.pop()
+                  if isinstance(cur, dict):
+                      for key, value in cur.items():
+                          if key == "if" and isinstance(value, str):
+                              out.append(value)
+                          stack.append(value)
+                  elif isinstance(cur, list):
+                      stack.extend(cur)
+              return out
+
+          def reads_secrets(node):
+              return any(MENTION.search(e) for e in expressions(node))
 
           # (`what it is`, `regular expression`, `opt-out marker on the same
           # line`). The marker, when present on the line, exempts that
@@ -212,16 +243,13 @@ jobs:
               jobs = spec.get("jobs") or {}
               # The `env:` of the workflow reaches every step of every job, so a
               # secret named there is held by each of them.
-              shared_env = yaml.safe_dump(spec.get("env") or {})
+              shared = reads_secrets({"env": spec.get("env") or {}})
               for job_id, job in jobs.items():
                   if not isinstance(job, dict):
                       continue
-                  # Re-serialize the job so `with:`, `env:`, `if:` and
-                  # `run:` strings are all scanned for a secret reference.
-                  # Comments are stripped by safe_load, so they cannot
-                  # produce a false positive.
-                  job_text = yaml.safe_dump(job) + shared_env
-                  if not (SECRET_RE.search(job_text) or job.get("secrets") == "inherit"):
+                  # The job reads a secret in one of its expressions, or through the env of the workflow,
+                  # or hands every secret to the workflow it calls.
+                  if not (reads_secrets(job) or shared or job.get("secrets") == "inherit"):
                       continue
                   for step in (job.get("steps") or []):
                       if not isinstance(step, dict):
