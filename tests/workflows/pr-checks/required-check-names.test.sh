@@ -16,8 +16,8 @@
 #   * the check names the workflows produce are in a list too, each with the
 #     workflow that produces it: a name no list declares, a name that belongs to
 #     another workflow and a name that is declared and not produced are all named;
-#   * a name the ruleset of main waits for is produced only by a workflow that runs
-#     on a pull request and on no push.
+#   * a name a ruleset waits for is produced only by a workflow that runs on a pull
+#     request and on no push.
 #
 # The names a matrix names are not in the list: the distribution and the
 # architecture of a row are read at run time, and the rows change with the list of
@@ -48,6 +48,7 @@ dco.yml	pull_request
 dependabot-merge.yml	workflow_dispatch
 keyring-watch.yml	schedule workflow_dispatch
 line-limit.yml	pull_request
+main-guard.yml	pull_request
 mutation.yml	pull_request schedule workflow_dispatch
 scheduled-retry.yml	schedule workflow_run workflow_dispatch
 package-check.yml	pull_request
@@ -56,14 +57,15 @@ tests.yml	pull_request workflow_call
 watchdog.yml	schedule push workflow_dispatch
 workflow-lint.yml	pull_request"
 
-# The check names that matter, the workflows that produce them and whether the
-# ruleset of main waits for them. The gate of each workflow is the name it waits
+# The check names that matter, the workflows that produce them and whether a
+# ruleset waits for them. The gate of each workflow is the name it waits
 # for; the jobs under it are not checks of their own. The decision job of the
 # three gate workflows is called decide and the plan under it plan: they are steps
 # of the gate, and a name that three of them use cannot stand in for a check, so
 # they are written here with the three that produce them.
 NAMES="commit identity	commit-hygiene.yml	yes
 deprecations	deprecations.yml	yes
+develop-only / develop-only	main-guard.yml	yes
 dco / Signed-off-by present on every commit	dco.yml	yes
 every catalogued guard is noticed	mutation.yml	yes
 full suite / test	mutation.yml	no

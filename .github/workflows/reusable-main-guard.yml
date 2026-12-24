@@ -1,0 +1,49 @@
+name: Main guard (reusable)
+
+# Enforce that pull requests into `main` come from `develop`, keeping the
+# topic -> develop -> main flow that product repositories follow.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+# A run on a pull request that a newer push overtook answers about a commit that no
+# longer exists, so the workflow cancels it. The group is the run's own when the event
+# is not a pull request, so a push cannot cancel the run queued before it.
+concurrency:
+  group: main-guard-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Every run step goes through `bash -e -o pipefail`, which is what `shell: bash` means to Actions. Without it
+# the shell is `bash -e` alone, and a pipeline hides the failure of all but its last command.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  develop-only:
+    name: develop-only
+    runs-on: ubuntu-26.04
+    # Ceiling, not measured: it reads three strings and compares them; the six-hour default is what a hang
+    # would otherwise cost.
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
+    steps:
+      - name: Require develop as source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          # The branch name alone is forgeable: a fork can name any branch
+          # `develop`. Require the head to live in this repository too.
+          if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::Pull requests into main must come from this repository's develop branch (got $HEAD_REPO)."
+            exit 1
+          fi
+          if [ "$HEAD_REF" != "develop" ]; then
+            echo "::error::Pull requests into main must come from develop (got $HEAD_REF)."
+            exit 1
+          fi
+          echo "Source branch is develop."

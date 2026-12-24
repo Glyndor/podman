@@ -1,0 +1,30 @@
+name: guard
+
+# Pull request into main only. The reusable's `if:` already restricts to base
+# == main, and it is mirrored here because the rulesets require this check on
+# main and not on develop. A skipped required check reports Success, so the
+# asymmetry is what stops develop merges being blocked by an unanswerable
+# check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: ["main"]
+
+permissions: {}
+
+# This one judges the base of the pull request, so an edit that changes it has to run it
+# again (`edited`), and a run that a newer push overtook is cancelled: it answers about a
+# commit that no longer exists.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every run step goes through `bash -e -o pipefail`, which is what `shell: bash` means to Actions. Without it
+# the shell is `bash -e` alone, and a pipeline hides the failure of all but its last command.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  develop-only:
+    uses: ./.github/workflows/reusable-main-guard.yml
