@@ -24,7 +24,7 @@ check, say which control you removed to make it go red, and what it reported.
 
 ## Checklist
 
-- [ ] Targets `main` (this repository has no `develop` branch)
+- [ ] Targets `develop` (the release pull request to `main` comes from `develop` and is merged with a merge commit)
 - [ ] Commits are signed off (DCO, `git commit -s`)
 - [ ] Labels applied (`type:`, `prio:`, `effort:`, `area:` where applicable)
 - [ ] Every script under `scripts/` still has a test (`bash scripts/quality/check-test-coverage.sh`)
