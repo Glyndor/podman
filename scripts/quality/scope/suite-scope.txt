@@ -214,6 +214,7 @@ tests/quality/check-mutation-coverage.test.sh
 	.github/workflows/**
 	tests/mutation/catalog.txt
 	tests/mutation/catalog-tests.txt
+	tests/lib/release-workflow.sh
 	tests/mutation/exemptions.txt
 	.github/dependabot.yml
 
