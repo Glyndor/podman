@@ -176,6 +176,38 @@ check "the output says the rules of main could not be read" "1" \
 check "and it does not close the issue" "0" "$(count emptyrules 'issue close')"
 check "and it does not edit the issue" "0" "$(count emptyrules 'issue edit')"
 
+# --- a read that fails stops the pass with an error of its own ------------------------
+setup badcompare
+rm "$WORK/badcompare/compare.json"
+go badcompare
+check "a comparison that cannot be read stops the pass with an error of the pass" "1" "$(code badcompare)"
+check "and the output says so" "1" \
+	"$(grep -c -F -- '::error::the comparison of main and develop could not be read' "$WORK/badcompare/out" || true)"
+setup badlist
+rm "$WORK/badlist/pulls_open.json"
+go badlist
+check "a listing of the open pull requests that cannot be read stops the pass" "1" "$(code badlist)"
+check "and the output says so" "1" \
+	"$(grep -c -F -- '::error::the open pull requests of o/r could not be read' "$WORK/badlist/out" || true)"
+
+# --- the release pull request cannot be opened: the pass stops with an error of its own ---
+# The harness answers the creation as a success, so this case puts a stand-in in front of it that fails that one call,
+# and puts the harness's stand-in back after the case.
+setup nocreate
+mv "$WORK/bin/gh" "$WORK/gh.stand-in"
+cat >"$WORK/bin/gh" <<SH
+#!/usr/bin/env bash
+# The stand-in of the harness, except that the creation of the pull request fails.
+if [ "\$1 \$2" = "api -X" ]; then echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; fi
+exec "$WORK/gh.stand-in" "\$@"
+SH
+chmod +x "$WORK/bin/gh"
+go nocreate
+mv "$WORK/gh.stand-in" "$WORK/bin/gh"
+check "a pull request that cannot be opened stops the pass with an error" "1" "$(code nocreate)"
+check "the output says so" "1" "$(grep -c -F -- '::error::the release pull request could not be opened' "$WORK/nocreate/out" || true)"
+check "and no auto-merge is enabled" "0" "$(count nocreate 'pr merge')"
+
 # --- auto-merge that GitHub refuses -------------------------------------------------
 setup refused
 pull refused 42 no

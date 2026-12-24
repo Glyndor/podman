@@ -155,7 +155,10 @@ closed_hold() {
 
 # The commits HEAD has that BASE does not: what the release would carry. A count that cannot be
 # read stops the pass: it is neither "nothing to release" nor "something to release".
-ahead="$(gh api "repos/$REPO/compare/$BASE...$HEAD" --jq '.ahead_by')"
+if ! ahead="$(gh api "repos/$REPO/compare/$BASE...$HEAD" --jq '.ahead_by')"; then
+	echo "::error::the comparison of $BASE and $HEAD could not be read"
+	exit 1
+fi
 if ! [[ "$ahead" =~ ^[0-9]+$ ]]; then
 	echo "::error::the comparison of $BASE and $HEAD could not be read: $ahead"
 	exit 1
@@ -169,8 +172,11 @@ fi
 
 # The open release pull request, whose head is HEAD in this repository. A fork can name a branch
 # HEAD too, and the branch name alone says nothing about the repository it lives in.
-number="$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" \
-	| jq -cs --arg h "$HEAD" --arg r "$REPO" '[.[][] | select(.head.ref == $h and .head.repo.full_name == $r)] | .[0].number // empty')"
+if ! number="$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" \
+	| jq -cs --arg h "$HEAD" --arg r "$REPO" '[.[][] | select(.head.ref == $h and .head.repo.full_name == $r)] | .[0].number // empty')"; then
+	echo "::error::the open pull requests of $REPO could not be read"
+	exit 1
+fi
 if [ -z "$number" ]; then
 	[ "$FORCE" = true ] || closed_hold
 	if [ -n "$hold" ]; then
@@ -179,8 +185,11 @@ if [ -z "$number" ]; then
 		waiting "$hold"
 		exit 0
 	fi
-	number="$(gh api -X POST "repos/$REPO/pulls" -f title="$TITLE_PR" -f head="$HEAD" \
-		-f base="$BASE" -f body="$BODY_PR" --jq .number)"
+	if ! number="$(gh api -X POST "repos/$REPO/pulls" -f title="$TITLE_PR" -f head="$HEAD" \
+		-f base="$BASE" -f body="$BODY_PR" --jq .number)"; then
+		echo "::error::the release pull request could not be opened"
+		exit 1
+	fi
 	say "the release pull request #$number was opened"
 	note "the release pull request #$number was opened; its checks run without an approval"
 fi
