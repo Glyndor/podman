@@ -12,6 +12,7 @@ updates:
       - "type:ci"
       - "area:ci"
     open-pull-requests-limit: 10
+    target-branch: "develop"
     # One pull request for every action that moved that day: each of them reruns
     # the same checks, and several open at once only wait on each other to rebase.
     groups:
@@ -31,6 +32,7 @@ updates:
       - "type:security"
       - "area:release"
     open-pull-requests-limit: 5
+    target-branch: "develop"
     groups:
       signing:
         patterns: ["*"]
@@ -55,6 +57,7 @@ updates:
       - "type:ci"
       - "area:build"
     open-pull-requests-limit: 5
+    target-branch: "develop"
     # One pull request for every image that moved that day, a digest included: no
     # update type is named, so nothing falls outside the group.
     groups:
@@ -84,6 +87,7 @@ updates:
       - "type:ci"
       - "area:build"
     open-pull-requests-limit: 5
+    target-branch: "develop"
     groups:
       package-images:
         patterns: ["*"]

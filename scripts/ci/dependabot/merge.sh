@@ -2,8 +2,8 @@
 #
 # Merge one Dependabot pull request that only raises patch or minor versions and whose checks are
 # all green. A major version, anything that cannot be read as patch or minor, and a change to what
-# verifies release signatures wait for a person. What could merge and does not (behind main, held,
-# refused) is written in one issue.
+# verifies release signatures wait for a person. What could merge and does not (behind the branch it
+# merges into, held, refused) is written in one issue.
 #
 # Nothing is merged before this repository has seen what it proposes for MIN_AGE_DAYS: first-seen.sh
 # marks each proposal the first time and measures from the date GitHub gave the mark. No decision is
@@ -16,8 +16,9 @@
 # The merge is the last thing a pass does. With GUARD_JOB set, a merge of an earlier pass that the
 # guard of main never judged comes first: it is handed on again and nothing is merged on top of it.
 #
-# Environment: GH_TOKEN and REPO. HOLD_PATHS: path prefixes, separated by spaces, that a person
-# merges. MIN_AGE_DAYS (7), passed on to first-seen.sh. GUARD_WORKFLOW: asked, before the script
+# Environment: GH_TOKEN and REPO. BASE (develop): the branch the pull requests are judged against
+# and merged into, the branch the work lands on. HOLD_PATHS: path prefixes, separated by spaces, that
+# a person merges. MIN_AGE_DAYS (7), passed on to first-seen.sh. GUARD_WORKFLOW: asked, before the script
 # ends, to judge the merge commit of this pass or of an earlier one. GUARD_JOB: when set, a check run
 # of that name is left in progress on a commit this pass merged, for the guard of main to close. One still in
 # progress after STALE_SECONDS (3600) is closed as failed and the guard is asked again; a verdict of
@@ -30,6 +31,10 @@ export LC_ALL=C
 : "${REPO:?REPO is required}"
 export HOLD_PATHS="${HOLD_PATHS:-}"
 export MIN_AGE_DAYS="${MIN_AGE_DAYS:-7}"
+# The branch the Dependabot pull requests are judged against and merged into: the branch the work
+# lands on. Dependabot opens its version updates against it, and a security update, which always
+# comes against the default branch, is carried to it before it is judged.
+BASE="${BASE:-develop}"
 GUARD_JOB="${GUARD_JOB:-}"
 GUARD_WORKFLOW="${GUARD_WORKFLOW:-}"
 MERGE_BEFORE="${MERGE_BEFORE:-420}"
@@ -124,13 +129,13 @@ expire() { # <commit> <name, encoded>
 unjudged() {
 	local name commits commit done_runs number
 	name="$(jq -rn --arg n "$GUARD_JOB" '$n | @uri')"
-	commits="$(gh api "repos/$REPO/commits?sha=main&per_page=20" --jq '.[].sha' | tac)"
+	commits="$(gh api "repos/$REPO/commits?sha=$BASE&per_page=20" --jq '.[].sha' | tac)"
 	for commit in $commits; do
 		done_runs="$(gh api "repos/$REPO/commits/$commit/check-runs?check_name=$name&filter=all&per_page=100" \
 			--jq '[.check_runs[] | select(.app.id == 15368 and .status == "completed" and .external_id == "judged")] | length')"
 		[ "$done_runs" = 0 ] || continue
 		number="$(gh api "repos/$REPO/commits/$commit/pulls?per_page=100" \
-			--jq "$DEPENDABOT [.[] | select(.merge_commit_sha == \"$commit\" and .base.ref == \"main\" and (.user.login | dependabot)) | .number][0] // empty")"
+			--jq "$DEPENDABOT [.[] | select(.merge_commit_sha == \"$commit\" and .base.ref == \"$BASE\" and (.user.login | dependabot)) | .number][0] // empty")"
 		[ -n "$number" ] || continue
 		[ "$(gh api "repos/$REPO/pulls/$number" --jq '.merged_by.login')" = "$BOT" ] || continue
 		expire "$commit" "$name"
@@ -168,7 +173,7 @@ check_id=""
 finish() {
 	local status=$?
 	if [ -n "$GUARD_WORKFLOW" ] && [ -n "$merge_commit" ] &&
-		! gh workflow run "$GUARD_WORKFLOW" -R "$REPO" --ref main -f commit="$merge_commit" </dev/null; then
+		! gh workflow run "$GUARD_WORKFLOW" -R "$REPO" --ref "$BASE" -f commit="$merge_commit" </dev/null; then
 		say "the guard could not be asked about $merge_commit"
 		[ -z "$check_id" ] ||
 			gh api -X PATCH "repos/$REPO/check-runs/$check_id" -f status=completed -f conclusion=failure </dev/null >/dev/null || true
@@ -192,21 +197,35 @@ if [ -n "$GUARD_JOB" ]; then
 		leave
 	fi
 fi
+# Dependabot opens a security update against the default branch, which takes only the
+# release pull request, and the guard of main refuses anything else. It is carried to the
+# branch the work lands on, so it is judged and merged like any other proposal of
+# Dependabot's, and it reaches main with everything else, in the release pull request.
+carried="$(gh pr list -R "$REPO" --state open --limit 50 --json number,author,baseRefName,isCrossRepository \
+	--jq "$DEPENDABOT"'.[] | select((.author.login | dependabot) and (.isCrossRepository | not) and .baseRefName == "main") | .number')" || carried=""
+for n in $carried; do
+	[[ "$n" =~ ^[0-9]+$ ]] || continue
+	if gh pr edit "$n" -R "$REPO" --base "$BASE" >/dev/null; then
+		say "#$n was carried to $BASE; it is judged on the next pass"
+	else
+		waiting+=("#$n: it could not be carried to $BASE, and it waits for a person")
+	fi
+done
 candidate=""
 numbers="$(gh pr list -R "$REPO" --state open --limit 50 --json number,author,isDraft,isCrossRepository,baseRefName \
 	--jq "$DEPENDABOT"'.[] | select((.author.login | dependabot)
-		and (.isDraft | not) and (.isCrossRepository | not) and .baseRefName == "main") | .number')"
+		and (.isDraft | not) and (.isCrossRepository | not) and .baseRefName == "'"$BASE"'") | .number')"
 for n in $numbers; do
 	[[ "$n" =~ ^[0-9]+$ ]] || continue
 	pr="$(gh pr view "$n" -R "$REPO" --json number,title,author,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeStateStatus,commits)"
 	# Asked again of the pull request itself: the list was read a moment ago.
 	jq -e "$DEPENDABOT"'(.author.login | dependabot)
-		and (.isDraft | not) and (.isCrossRepository | not) and .baseRefName == "main"' <<<"$pr" >/dev/null || continue
+		and (.isDraft | not) and (.isCrossRepository | not) and .baseRefName == "'"$BASE"'"' <<<"$pr" >/dev/null || continue
 	found="$(level "$pr")"
 	sha="$(jq -r .headRefOid <<<"$pr")"
 	state="$(jq -r .mergeStateStatus <<<"$pr")"
 	# Every proposal is marked the day it is first seen, whatever else holds it.
-	verdict="$(timeout 120 bash "$SEEN" "$n" "$sha" main)" || verdict=unknown
+	verdict="$(timeout 120 bash "$SEEN" "$n" "$sha" "$BASE")" || verdict=unknown
 	if [ "$verdict" = new ]; then
 		say "#$n is seen for the first time"
 		continue
@@ -233,7 +252,7 @@ for n in $numbers; do
 	case "$state" in
 	CLEAN) ;;
 	BEHIND | DIRTY)
-		waiting+=("#$n at ${sha:0:12}: it is behind main; comment @dependabot rebase on it")
+		waiting+=("#$n at ${sha:0:12}: it is behind $BASE; comment @dependabot rebase on it")
 		continue
 		;;
 	*)

@@ -449,12 +449,12 @@ merge-major	scripts/ci/dependabot/merge.sh	elif any($types[]; . != "patch" and .
 merge-authors	scripts/ci/dependabot/merge.sh	(all(.commits[]; bot) | not)	(false)	tests/ci/dependabot/merge.test.sh
 merge-clean	scripts/ci/dependabot/merge.sh	CLEAN) ;;	CLEAN | UNSTABLE) ;;	tests/ci/dependabot/merge.test.sh
 merge-head	scripts/ci/dependabot/merge.sh	-f sha="$candidate_sha"	-f sha="x"	tests/ci/dependabot/merge.test.sh
-merge-cross	scripts/ci/dependabot/merge.sh	(.isCrossRepository | not) and .baseRefName == "main") | .number	true and .baseRefName == "main") | .number	tests/ci/dependabot/merge.test.sh
+merge-cross	scripts/ci/dependabot/merge.sh	(.isCrossRepository | not) and .baseRefName == "'"$BASE"'") | .number	true and .baseRefName == "'"$BASE"'") | .number	tests/ci/dependabot/merge.test.sh
 merge-guard-check	scripts/ci/dependabot/merge.sh	[ -n "$GUARD_JOB" ] || return 0	return 0	tests/ci/dependabot/merge.test.sh
 merge-young	scripts/ci/dependabot/merge.sh	ready) ;;	ready | young) ;;	tests/ci/dependabot/merge.test.sh
 merge-unknown	scripts/ci/dependabot/merge.sh	ready) ;;	ready | unknown) ;;	tests/ci/dependabot/merge.test.sh
 merge-bot-lines	scripts/ci/dependabot/merge.sh	select(.user.login == \"$BOT\" and .updated_at == .created_at) | .body	.body	tests/ci/dependabot/merge.test.sh
-merge-recheck	scripts/ci/dependabot/merge.sh	and .baseRefName == "main"' <<<"$pr"	' <<<"$pr"	tests/ci/dependabot/merge.test.sh
+merge-recheck	scripts/ci/dependabot/merge.sh	and .baseRefName == "'"$BASE"'"' <<<"$pr"	' <<<"$pr"	tests/ci/dependabot/merge.test.sh
 merge-sob-required	scripts/ci/dependabot/merge.sh	if ! signed "$pr"; then	if false; then	tests/ci/dependabot/merge.test.sh
 merge-sob-paragraph	scripts/ci/dependabot/merge.sh	| split("\n\n") | last // "" 	| . 	tests/ci/dependabot/merge.test.sh
 merge-one-measured	scripts/ci/dependabot/merge.sh	[ -z "$candidate" ] || continue	:	tests/ci/dependabot/merge.test.sh
@@ -515,5 +515,5 @@ merge-heal-said	scripts/ci/dependabot/merge.sh	report "the merge ${merge_commit:
 merge-dependabot	scripts/ci/dependabot/merge.sh	. == "app/dependabot" or . == "dependabot[bot]";	. == "app/dependabot";	tests/ci/dependabot/merge.test.sh
 merge-recovery-name	scripts/ci/dependabot/merge.sh	and (.user.login | dependabot)) | .number]	and .user.login == "dependabot[bot]") | .number]	tests/ci/dependabot/merge.test.sh
 first-seen-usage	scripts/ci/dependabot/first-seen.sh	[ "$#" -eq 3 ] || {	[ "$#" -eq 9 ] || {	tests/ci/dependabot/first-seen.test.sh
-merge-first-step-main-only	.github/workflows/dependabot-merge.yml	[ "$GITHUB_REF" = refs/heads/main ] || {	true || {	tests/ci/dependabot/merge.test.sh
+merge-first-step-develop-only	.github/workflows/dependabot-merge.yml	[ "$GITHUB_REF" = refs/heads/develop ] || {	true || {	tests/ci/dependabot/merge.test.sh
 merge-leaves-with-its-verdict	scripts/ci/dependabot/merge.sh	exit "$rc"	exit 0	tests/ci/dependabot/merge.test.sh
