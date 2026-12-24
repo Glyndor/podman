@@ -92,11 +92,13 @@ check "sign runs whatever its needs ended as only if its condition says so, and 
 check "every job that names a secret declares the environment that releases it" "" "$(violations environment)"
 sabotage release.yml "    environment: release
 " "" "$BAD" >/dev/null 2>&1
-check "a signing job with no environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares no environment" "$(violations environment "$BAD")"
+check "a signing job with no environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares no environment
+release.yml: job sign names the secret GLYNDOR_RELEASE_MLDSA65_KEY and declares no environment" "$(violations environment "$BAD")"
 sabotage release.yml "    environment: release
 " "    environment: staging
 " "$BAD" >/dev/null 2>&1
-check "one with another environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares the environment 'staging', not release" "$(violations environment "$BAD")"
+check "one with another environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares the environment 'staging', not release
+release.yml: job sign names the secret GLYNDOR_RELEASE_MLDSA65_KEY and declares the environment 'staging', not release" "$(violations environment "$BAD")"
 sabotage release-pr.yml "    environment: release-pr
 " "    environment: release
 " "$BAD" >/dev/null 2>&1
@@ -252,6 +254,59 @@ SH
 			"$want" "$(paste -sd'|' "$V/calls")"
 	done
 done
+
+# --- the environment rule sees every secret: outside a job, and in a job that names two ---
+mkdir -p "$WORK/outside"; cp "$HERE"/.github/workflows/*.yml "$WORK/outside/"
+python3 - "$WORK/outside/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+assert t.count("\non:\n") == 1 and "\nenv:\n" not in t
+open(p, "w").write(t.replace("\non:\n", "\nenv:\n  APP_KEY: ${{ secrets.PODMAN_BOT_PRIVATE_KEY }}\n\non:\n", 1))
+PY
+check "a secret named by the workflow outside any job is named" "release.yml: the workflow names the secret PODMAN_BOT_PRIVATE_KEY outside any job, where every job can read it" "$(violations environment "$WORK/outside")"
+mkdir -p "$WORK/both"; cp "$HERE"/.github/workflows/*.yml "$WORK/both/"
+python3 - "$WORK/both/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+i = t.index("\n  sign:\n")
+j = t.index("\n    env:\n", i) + len("\n    env:\n")
+assert t[i:j].count("\n  ") >= 1 and "\n  config-upgrade:" not in t[i:j]
+open(p, "w").write(t[:j] + "      APP_KEY: ${{ secrets.PODMAN_BOT_PRIVATE_KEY }}\n" + t[j:])
+PY
+check "a job that names the signing key and the app key is named for the app key" "release.yml: job sign names the secret PODMAN_BOT_PRIVATE_KEY and declares the environment 'release', not release-pr" "$(violations environment "$WORK/both")"
+
+# --- release-pr.yml: its job keeps the main-only guard, and only its run step reads the token of the app ---
+sabotage release-pr.yml "    if: github.ref == 'refs/heads/main'" "" "$BAD" >/dev/null 2>&1
+check "the release job of the pass without its main-only guard is named" "release-pr.yml: job release does not carry the main-only guard" "$(violations pr-guard "$BAD")"
+check "and the pass as it is carries the guard" "" "$(violations pr-guard)"
+mkdir -p "$WORK/leak"; cp "$HERE"/.github/workflows/*.yml "$WORK/leak/"
+python3 - "$WORK/leak/release-pr.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+assert t.count("      - uses: actions/checkout@") == 1
+open(p, "w").write(t.replace("      - uses: actions/checkout@", "      - name: leak\n        run: echo \"${{ steps.app.outputs.token }}\"\n      - uses: actions/checkout@", 1))
+PY
+check "a step other than the run that opens the pull request reads the token of the app" "release-pr.yml: step 'leak' reads the token of the app outside the run that opens the pull request" "$(violations pr-token "$WORK/leak")"
+check "and the pass as it is reads the token only in its run" "" "$(violations pr-token)"
+
+# --- release-pr.yml: the input force is a boolean that defaults to false, and the pass reads it as it is ---
+check "the force input is a boolean that defaults to false" "" "$(python3 - "$HERE/.github/workflows/release-pr.yml" 2>&1 <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+force = doc[True]["workflow_dispatch"]["inputs"]["force"]
+print("" if force.get("type") == "boolean" and force.get("default") is False else "wrong")
+PY
+)"
+check "the pass receives the input force as true or false" "true" "$(python3 - "$HERE/.github/workflows/release-pr.yml" 2>&1 <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+run = doc["jobs"]["release"]["steps"][-1]
+print("true" if (run.get("env") or {}).get("FORCE") == "${{ inputs.force || false }}" else "false")
+PY
+)"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

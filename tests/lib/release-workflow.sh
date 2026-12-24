@@ -8,7 +8,9 @@
 # release.yml. The directory is a parameter so a rule can run on a copy that breaks
 # it. A rule that cannot run prints "rule failed", so a crash is never read as none.
 violations() {
-	python3 - "$1" "${2:-$HERE/.github/workflows}/release.yml" 2>&1 <<'PY' || echo "rule failed"
+	local file=release.yml
+	case "$1" in pr-*) file=release-pr.yml ;; esac
+	python3 - "$1" "${2:-$HERE/.github/workflows}/$file" 2>&1 <<'PY' || echo "rule failed"
 import re, sys, yaml
 
 rule, path = sys.argv[1:3]
@@ -32,38 +34,52 @@ if rule == "guard":
         elif str(jobs[name].get("if", "")).strip() not in (GUARD, GUARD + EXTRA.get(name, "\0")):
             print(f"job {name} does not carry the main-only guard")
 elif rule == "environment":
-    # A job that names a secret declares the environment whose policy releases it: the `if:` of a workflow is
-    # a line a branch can delete, and the policy of an environment is not in the workflow. Every workflow of
-    # the directory is read, not only release.yml. Each secret has the environment that releases it: the
-    # signing keys are released by `release`, the private key of the release app by `release-pr`. A secret
-    # the table does not name is named too: the table has to be complete, or a secret could be released by
-    # an environment whose policy says nothing about it.
+    # A secret that a workflow names is read only by a job that declares the environment whose policy releases it: the
+    # `if:` of a workflow is a line a branch can delete, and the policy of an environment is not in the workflow. Every
+    # workflow of the directory is read, not only release.yml, and the whole document: a secret named outside any job is
+    # read by every job, so no environment can keep it away from a branch. Each secret has the environment that releases
+    # it: the signing keys are released by `release`, the private key of the release app by `release-pr`. A secret the
+    # table does not name is named too: the table has to be complete.
     import glob, json, os
     ENVIRONMENTS = {
         "GLYNDOR_RELEASE_ED25519_KEY": "release",
         "GLYNDOR_RELEASE_MLDSA65_KEY": "release",
         "PODMAN_BOT_PRIVATE_KEY": "release-pr",
     }
+    def named(node):
+        # Only inside an expression: `check-secrets.sh` is a file name, not a secret.
+        return [n for e in re.findall(r"\$\{\{.*?\}\}", json.dumps(node))
+                for n in re.findall(r"(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_]*)", e) if n != "GITHUB_TOKEN"]
     for path in sorted(glob.glob(os.path.join(os.path.dirname(sys.argv[2]), "*.y*ml"))):
-        for name, cfg in (yaml.safe_load(open(path))["jobs"] or {}).items():
-            # Only inside an expression: `check-secrets.sh` is a file name, not a secret.
-            names = [n for e in re.findall(r"\$\{\{.*?\}\}", json.dumps(cfg)) for n in re.findall(r"(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_]*)", e)]
-            names = [n for n in names if n != "GITHUB_TOKEN"]
-            # A secret the table does not name is named: the table has to be complete, or a
-            # secret could be released by an environment whose policy says nothing about it.
-            for secret in names:
+        fname = os.path.basename(path)
+        doc = yaml.safe_load(open(path)) or {}
+        for secret in sorted(set(named({k: v for k, v in doc.items() if k != "jobs"}))):
+            print(f"{fname}: the workflow names the secret {secret} outside any job, where every job can read it")
+        for name, cfg in (doc.get("jobs") or {}).items():
+            for secret in named(cfg):
                 if secret not in ENVIRONMENTS:
-                    print(f"{os.path.basename(path)}: job {name} names the secret {secret}, which no environment of this table releases")
-            # A job declares one environment, so the first secret that names one decides it.
-            known = [n for n in names if n in ENVIRONMENTS]
-            if not known:
-                continue
-            secret = known[0]
-            want = ENVIRONMENTS[secret]
-            if not cfg.get("environment"):
-                print(f"{os.path.basename(path)}: job {name} names the secret {secret} and declares no environment")
-            elif cfg.get("environment") != want:
-                print(f"{os.path.basename(path)}: job {name} names the secret {secret} and declares the environment {cfg['environment']!r}, not {want}")
+                    print(f"{fname}: job {name} names the secret {secret}, which no environment of this table releases")
+                    continue
+                want = ENVIRONMENTS[secret]
+                if not cfg.get("environment"):
+                    print(f"{fname}: job {name} names the secret {secret} and declares no environment")
+                elif cfg.get("environment") != want:
+                    print(f"{fname}: job {name} names the secret {secret} and declares the environment {cfg['environment']!r}, not {want}")
+elif rule == "pr-guard":
+    # The job that opens the release pull request runs on main only: a dispatch from another branch must not open a pull
+    # request into main.
+    if str(jobs.get("release", {}).get("if", "")).strip() != GUARD:
+        print("release-pr.yml: job release does not carry the main-only guard")
+elif rule == "pr-token":
+    # The token of the release app is read by the one step that runs the pass. The step that mints it hands it over
+    # through its outputs, and no other step of the job may read it.
+    import json
+    RUN = "Open the release pull request and let GitHub merge it"
+    if not any(s.get("name") == RUN for s in jobs["release"]["steps"]):
+        print(f"release-pr.yml: no step named {RUN!r} runs the pass")
+    for step in jobs["release"]["steps"]:
+        if "steps.app.outputs.token" in json.dumps(step) and step.get("name") != RUN:
+            print(f"release-pr.yml: step {step.get('name')!r} reads the token of the app outside the run that opens the pull request")
 elif rule == "rehearsal":
     # A rehearsal reads no signing secret, attests nothing and creates nothing: the one job that
     # can hold a signing secret is sign, and it gives the step an empty string in a rehearsal.

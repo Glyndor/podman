@@ -4,10 +4,19 @@ name: Release pull request
 # with a merge commit when the checks the ruleset of main requires are green. It runs from main
 # alone: the schedule is read from the default branch, which is main, and a dispatch from another
 # branch must not open a pull request into main.
+#
+# A release pull request that a person closed holds the pass until it is reopened. Started by hand
+# with `force` set to true, the pass opens a new one anyway: that is the only way to say "release
+# now" after a person has said "not now".
 on:
   schedule:
     - cron: "23 6 * * 1" # Monday, 06:23 UTC
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Open the release pull request even if a person closed the last one"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,4 +75,6 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ISSUE_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          # On a schedule there is no input, and the expression then gives false.
+          FORCE: ${{ inputs.force || false }}
         run: bash ./scripts/ci/release/pr.sh
