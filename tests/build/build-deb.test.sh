@@ -380,7 +380,7 @@ for lib in libgpgme11t64 libassuan9 libsubid5 libsqlite3-0 libapparmor1 libbtrfs
 done
 
 # What the build reads from passt and from ldd has to be there: each refusal is by name, and writes no package.
-cp -r "$WORK/passt" "$WORK/passt-bad"
+cp -R "$WORK/passt" "$WORK/passt-bad"
 printf 'all:\n\t@true\ninstall:\n\t@true\n' > "$WORK/passt-bad/Makefile"
 GLYNDOR_PASST_SRC="$WORK/passt-bad" refused "$WORK/out-nopasstbin"
 check "a passt that installs no usr/bin/passt is refused, and says so, not just a failed link" "1 1 0" \

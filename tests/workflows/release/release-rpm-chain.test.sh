@@ -52,7 +52,7 @@ build_legs() {
 		: > "$rt/github-output"
 		run_step "$H" "$HERE" RUNNER_TEMP="$rt" VERSION="$V" ID="$id" ARCH="$arch" GITHUB_OUTPUT="$rt/github-output"
 		[ "$rc" -eq 0 ] || { echo "$out"; return 1; }
-		cp -r "$rt/staged" "$WORK/artifacts/rpm-$id-$arch"
+		cp -R "$rt/staged" "$WORK/artifacts/rpm-$id-$arch"
 		digest="$(printf '%s' "$id-$arch" | sha256sum | cut -d' ' -f1)"
 		: > "$rt/report"
 		run_step "$R" "$HERE" ID="$id" ARCH="$arch" ARTIFACT_ID="$n" ARTIFACT_DIGEST="$digest" \
@@ -71,7 +71,7 @@ gather_ids() {
 		PREFIX=rpm LEGS="$(cat "$WORK/legs.json")" COMMIT="$SHA" GH_REPO=o/r RUN_ID=1 GH_TOKEN=t
 }
 gather_set() {
-	rm -rf "$WORK/gt/legs" "$WORK/gt/set"; cp -r "$WORK/artifacts" "$WORK/gt/legs"; : > "$WORK/gt/collect"
+	rm -rf "$WORK/gt/legs" "$WORK/gt/set"; cp -R "$WORK/artifacts" "$WORK/gt/legs"; : > "$WORK/gt/collect"
 	run_step "$C" "$HERE" RUNNER_TEMP="$WORK/gt" VERSION="$V" PREFIX=rpm LEGS="$(cat "$WORK/legs.json")" GITHUB_OUTPUT="$WORK/gt/collect"
 }
 
@@ -99,7 +99,7 @@ downloaded() {
 		printf 'Package: podman\nVersion: %s\nArchitecture: %s\nMaintainer: x <x@example.org>\nDescription: x\n' "$V" "$a" > "$root/DEBIAN/control"
 		dpkg-deb --root-owner-group -Znone --build "$root" "$WORK/sr/built/deb-$a/podman_${V}_$a.deb" > /dev/null
 	done
-	cp -r "$WORK/gt/set" "$WORK/sr/built/rpm"
+	cp -R "$WORK/gt/set" "$WORK/sr/built/rpm"
 }
 checks() {
 	run_step "$Q" "$HERE" RUNNER_TEMP="$WORK/sr" TAG="v$V" RPM_MANIFEST="$MANIFEST" \

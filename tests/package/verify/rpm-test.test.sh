@@ -73,7 +73,7 @@ meta() { # <family> <dir> -> exit status and the calls of the tools
 check "with the metadata made before, no tool is asked for anything, on every family" "0 |0 |0 " "$(meta el "$WORKM/withmeta")|$(meta suse "$WORKM/withmeta")|$(meta fedora "$WORKM/withmeta")"
 check "without it on an EL image, dnf installs the tool and it makes the metadata" "0 dnf install -y createrepo_c|createrepo_c $WORKM/without" "$(meta el "$WORKM/without")"
 check "and on openSUSE, zypper does" "0 zypper --non-interactive install --no-recommends createrepo_c|createrepo_c $WORKM/without" "$(meta suse "$WORKM/without")"
-check "the repository of the proof is the packages and the metadata made before, copied together" 1 "$(grep -c 'cp -r "$rpms/repodata" "$repo/"' "$SCRIPT")"
+check "the repository of the proof is the packages and the metadata made before, copied together" 1 "$(grep -c 'cp -R "$rpms/repodata" "$repo/"' "$SCRIPT")"
 check "and the repositories are no longer made by installing the tool in the two package managers' branches" 0 "$(sed -n '/^pm_add_repo() {/,/^}/p; /pm_add_repo() {/,/} ;;/p' "$SCRIPT" | grep -c 'createrepo_c')"
 
 # --- the update step: it replaces the distribution's podman where there is one, and installs ours where there is none ---

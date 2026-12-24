@@ -90,7 +90,7 @@ if step watchdog.yml delivery-lag "name=Is the newest release missing something 
 	git -C "$R" -c init.defaultBranch=main init -q
 	mkdir -p "$R/scripts/build"; cp "$WS/scripts/build/recipe-id.sh" "$R/scripts/build/"
 	git -C "$R" add -A; commit 1700000000 "the build recipe"
-	cp -r "$WS/scripts/upstream" "$WS/scripts/monitoring" "$R/scripts/"; echo x > "$R/notes.txt"
+	cp -R "$WS/scripts/upstream" "$WS/scripts/monitoring" "$R/scripts/"; echo x > "$R/notes.txt"
 	git -C "$R" add -A; commit 1700500000 "something that is not the recipe"
 	rm -rf "$L/rt"; mkdir "$L/rt"; : > "$L/out"; : > "$L/args"
 	run_step "$L" "$R" PATH="$L/realbin:$PATH" RUNNER_TEMP="$L/rt" GITHUB_OUTPUT="$L/out" ARGS="$L/args" \

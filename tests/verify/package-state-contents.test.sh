@@ -49,7 +49,7 @@ present="/usr/bin/podman /usr/bin/podman-remote /usr/libexec/podman/quadlet /usr
 configured="/usr/share/containers/policy.json /usr/share/containers/registries.conf /usr/share/containers/containers.conf
 /usr/share/containers/registries.conf.d/000-shortnames.conf"
 tree() { # a tree that ships everything, empty files where only presence is asked
-	rm -rf "$WORK/root"
+	rm -rf "${WORK:?}/root"
 	local f
 	for f in $present; do mkdir -p "$WORK/root${f%/*}"; : > "$WORK/root$f"; done
 	for f in $configured; do mkdir -p "$WORK/root${f%/*}"; echo x > "$WORK/root$f"; done

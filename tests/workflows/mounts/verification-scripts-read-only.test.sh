@@ -149,7 +149,7 @@ trap 'rm -rf "$BAD"' EXIT
 # text has to be there exactly once, so a rule is never judged against a copy that still
 # holds, or against the wrong line of two that read alike.
 fixture() {
-	rm -f "$BAD"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
+	rm -f "${BAD:?}"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
 	python3 -I - "$BAD/$1" "$2" "$3" <<'PY' || echo "FIXTURE INERT: $1 $2"
 import sys
 path, old, new = sys.argv[1:4]
@@ -216,7 +216,7 @@ check "and :ro with another option beside it, which is the same mount in other w
 fixture reusable-build.yml "$REFUSE" '-v "$RUNNER_TEMP/out:/out:ro" "podman-refuse-$target" \'
 check "a step that stops mounting the scripts is named by the count" \
 	'reusable-build.yml: Check an older release refuses the package mounts the scripts directory 0 time(s), not 1' "$(violations "$BAD")"
-rm -f "$BAD"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
+rm -f "${BAD:?}"/*; cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
 cat > "$BAD/extra.yaml" <<'YAML'
 on: push
 permissions: {}

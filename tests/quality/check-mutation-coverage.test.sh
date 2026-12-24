@@ -105,13 +105,13 @@ entry() { printf '%s\t%s\t%s\t%s\t%s\n' "$@"; }
 	done
 } > "$F/tests/mutation/catalog.txt"
 printf '%s\t%s\t%s\n' scripts/area/tool '|| fail "no hostname"' 'the fixture exempts it' > "$F/tests/mutation/exemptions.txt"
-cp -r "$F" "$WORK/pristine"
+cp -R "$F" "$WORK/pristine"
 
 run() { # -> rc; output in $WORK/out
 	bash "$CHECK" "$F" > "$WORK/out" 2>&1
 }
 said() { grep -cF -- "$1" "$WORK/out"; }
-reset() { rm -rf "$F"; cp -r "$WORK/pristine" "$F"; }
+reset() { rm -rf "$F"; cp -R "$WORK/pristine" "$F"; }
 drop() { # <id>: remove one entry from the fixture catalogue
 	grep -v "^$1	" "$F/tests/mutation/catalog.txt" > "$WORK/cat" && mv "$WORK/cat" "$F/tests/mutation/catalog.txt"
 }
@@ -307,7 +307,7 @@ check "every refusal in this repository has an entry or an exemption" "0" "$rc"
 
 R="$WORK/repo"
 mkdir -p "$R/tests/mutation" "$R/.github"
-cp -r "$HERE/scripts" "$R/"; cp -r "$HERE/.github/scripts" "$HERE/.github/workflows" "$R/.github/"
+cp -R "$HERE/scripts" "$R/"; cp -R "$HERE/.github/scripts" "$HERE/.github/workflows" "$R/.github/"
 cp "$HERE/tests/mutation/exemptions.txt" "$R/tests/mutation/"
 grep -v '^read-released-cannot-list-assets	' "$HERE/tests/mutation/catalog.txt" > "$R/tests/mutation/catalog.txt"
 rc=0; bash "$CHECK" "$R" > "$WORK/out" 2>&1 || rc=$?
