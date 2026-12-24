@@ -85,7 +85,7 @@ def expressions(node):
             stack.extend(cur)
     return out
 def named(node):
-    return [a or b for e in expressions(node) for a, b in NAMED.findall(e) if (a or b) != "GITHUB_TOKEN"]
+    return [a or b for e in expressions(node) for a, b in NAMED.findall(e) if (a or b).upper() != "GITHUB_TOKEN"]
 def whole(node):
     # A mention left once every secret named one by one is taken out: the bare context, a filter, a computed index, or
     # the context as an argument of a function.
@@ -134,10 +134,12 @@ elif rule == "environment":
             if cfg.get("secrets") == "inherit":
                 print(f"{fname}: job {name} hands every secret to the workflow it calls")
             for secret in named(cfg):
-                if secret not in ENVIRONMENTS:
+                # The name of a secret is not case sensitive in GitHub: the table is written
+                # in upper case and the lookup follows it.
+                want = ENVIRONMENTS.get(secret.upper())
+                if want is None:
                     print(f"{fname}: job {name} names the secret {secret}, which no environment of this table releases")
                     continue
-                want = ENVIRONMENTS[secret]
                 if not cfg.get("environment"):
                     print(f"{fname}: job {name} names the secret {secret} and declares no environment")
                 elif cfg.get("environment") != want:
@@ -163,7 +165,8 @@ elif rule == "rehearsal":
     import json
     for name, cfg in jobs.items():
         text = json.dumps(cfg)
-        if signing(cfg) and name != "sign":
+        # A job that hands every secret to the workflow it calls holds every signing secret.
+        if name != "sign" and (signing(cfg) or cfg.get("secrets") == "inherit"):
             print(f"{name} reads a signing secret")
     sign_env = [s.get("env") or {} for s in jobs["sign"]["steps"]]
     keys = [e for e in sign_env if signing(e)]
@@ -173,6 +176,13 @@ elif rule == "rehearsal":
         for k, v in keys[0].items():
             if signing({k: v}) and not str(v).startswith("${{ needs.plan.outputs.dry_run != 'true' && "):
                 print(f"{k} is read in a rehearsal")
+    # The env of the job reaches every step of it: a signing key named there is in the
+    # environment of every step of sign, and in a rehearsal it is the real key unless
+    # the expression empties it.
+    sign_job_env = jobs["sign"].get("env") or {}
+    for k, v in sign_job_env.items():
+        if signing({k: v}) and not str(v).startswith("${{ needs.plan.outputs.dry_run != 'true' && "):
+            print(f"{k} is read in a rehearsal")
     r = jobs.get("rehearsal")
     if r is None:
         print("job rehearsal is missing")
@@ -268,7 +278,9 @@ elif rule == "isolation":
                 if not str(with_.get("path", "")).startswith("${{ runner.temp }}/"):
                     print(f"{name}: a download goes somewhere other than runner.temp")
             run = str(step.get("run", ""))
-            keyed = signing(step.get("env") or {})
+            # The env of the job reaches every step of it: a key named there is in the
+            # environment of this step too.
+            keyed = signing(step.get("env") or {}) or signing(jobs[name].get("env") or {})
             if keyed and re.search(r"\bpip\b|-m venv", run):
                 print(f"{name}: {label} installs or builds an environment with a key in the environment")
             if keyed and re.search(r"working-directory", str(step)) and re.search(r"built|signed|stage", str(step.get("working-directory", ""))):
