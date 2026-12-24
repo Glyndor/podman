@@ -248,6 +248,16 @@ check "and the signing library install, which the same env keys, is named too" "
 	"$(violations isolation "$WORK/jobenv-install" | grep -c -F -- "sign: Install the signing library installs or builds an environment with a key in the environment")"
 
 
+# --- the token of the release app names the app by its client id, from the variable of the repository ---
+check "the token step of the release app takes its client id from the variable, and passes no app-id" "" "$(violations pr-app)"
+sabotage release-pr.yml "client-id: \${{ vars.PODMAN_BOT_CLIENT_ID }}" "app-id: \${{ vars.PODMAN_BOT_APP_ID }}" "$BAD" >/dev/null 2>&1
+check "the deprecated app-id input is named" "release-pr.yml: the token step of the app passes app-id, which the action deprecates; it passes client-id
+release-pr.yml: the token step of the app does not take client-id from vars.PODMAN_BOT_CLIENT_ID; it takes None" "$(violations pr-app "$BAD")"
+sabotage release-pr.yml "client-id: \${{ vars.PODMAN_BOT_CLIENT_ID }}" "client-id: \${{ secrets.PODMAN_BOT_CLIENT_ID }}" "$BAD" >/dev/null 2>&1
+check "a client id read from a secret is named" "release-pr.yml: the token step of the app does not take client-id from vars.PODMAN_BOT_CLIENT_ID; it takes '\${{ secrets.PODMAN_BOT_CLIENT_ID }}'" "$(violations pr-app "$BAD")"
+sabotage release-pr.yml "client-id: \${{ vars.PODMAN_BOT_CLIENT_ID }}" "client-id: Iv1.0123456789abcdef" "$BAD" >/dev/null 2>&1
+check "a client id written in the file is named" "release-pr.yml: the token step of the app does not take client-id from vars.PODMAN_BOT_CLIENT_ID; it takes 'Iv1.0123456789abcdef'" "$(violations pr-app "$BAD")"
+
 # --- a rehearsal reads no secret and publishes nothing ---------------------------
 check "only sign reads a signing secret, and not in a rehearsal; the rehearsal can only read" "" "$(violations rehearsal)"
 sabotage release.yml "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_run != 'true' && secrets.GLYNDOR_RELEASE_ED25519_KEY || '' }}" "GLYNDOR_RELEASE_ED25519_KEY: \${{ secrets.GLYNDOR_RELEASE_ED25519_KEY }}" "$BAD" >/dev/null 2>&1

@@ -307,3 +307,5 @@ release-pr-unreadable-comparison-not-named-at-all	scripts/ci/release/pr.sh	echo 
 release-pr-unreadable-list-of-pull-requests-not-named	scripts/ci/release/pr.sh	echo "::error::the open pull requests of $REPO could not be read"	echo "the open pull requests of $REPO could not be read"	tests/ci/release/pr.test.sh
 release-pr-unreadable-pull-request-creation-not-named	scripts/ci/release/pr.sh	echo "::error::the release pull request could not be opened"	echo "the release pull request could not be opened"	tests/ci/release/pr.test.sh
 release-secret-context-seen-only-by-spelling	tests/lib/release-workflow.sh	MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])", re.I)	MENTION = re.compile(r"(?<![\w.-])secrets(?![\w-])")	tests/workflows/release/release-contract.test.sh
+release-pr-app-id-input-not-refused	tests/lib/release-workflow.sh	if "app-id" in w:	if False:	tests/workflows/release/release-contract.test.sh
+release-pr-client-id-not-read-from-the-variable	tests/lib/release-workflow.sh	if w.get("client-id") != "${{ vars.PODMAN_BOT_CLIENT_ID }}":	if False:	tests/workflows/release/release-contract.test.sh
