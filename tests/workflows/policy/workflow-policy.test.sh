@@ -35,13 +35,13 @@ for path in sorted(glob.glob(f"{root}/*.yml") + glob.glob(f"{root}/*.yaml")):
     with open(path) as fh:
         doc = yaml.safe_load(fh)
     if rule == "branches":
-        # The repository has one branch. A trigger on another reads as coverage
-        # of a branch that does not exist.
+        # The repository has two branches, main and develop. A trigger on another
+        # reads as coverage of a branch that does not exist.
         for event, cfg in triggers(doc).items():
             if not isinstance(cfg, dict):
                 continue
             for b in cfg.get("branches") or []:
-                if b != "main":
+                if b not in ("main", "develop"):
                     print(f"{name}: {event} triggers on branch {b}")
     elif rule == "interpreter":
         # A script in this repository is run as `bash scripts/x.sh`, so nothing in
@@ -134,13 +134,13 @@ for path in sorted(glob.glob(f"{root}/*.yml") + glob.glob(f"{root}/*.yaml")):
 PY
 }
 
-# --- the repository has only main -------------------------------------------------
-check "no workflow triggers on a branch other than main" "" "$(violations branches)"
+# --- the repository has only main and develop --------------------------------------
+check "no workflow triggers on a branch other than main or develop" "" "$(violations branches)"
 BAD="$(mktemp -d)"
 trap 'rm -rf "$BAD"' EXIT
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i '0,/branches: \["main"\]/s//branches: ["main", "develop"]/' "$BAD/dco.yml"
-check "a trigger on develop is named" "dco.yml: pull_request triggers on branch develop" "$(violations branches "$BAD")"
+sed -i '0,/branches: \["main", "develop"\]/s//branches: ["main", "develop", "release"]/' "$BAD/dco.yml"
+check "a trigger on a branch that does not exist is named" "dco.yml: pull_request triggers on branch release" "$(violations branches "$BAD")"
 
 # --- the image a job runs on is named -------------------------------------------
 check "every job that depends on the image names it" "" "$(violations runners)"
@@ -189,8 +189,8 @@ check "a comment that says neither is named" "release.yml:N: timeout-minutes has
 # GitHub runs .yaml files as well as .yml, so a rule that globbed one would not see
 # a workflow that a pull request adds under the other. Last, since the copy keeps it.
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-printf 'on:\n  push:\n    branches: ["develop"]\njobs: {}\n' > "$BAD/extra.yaml"
-check "a .yaml workflow is held to the rules" "extra.yaml: push triggers on branch develop" "$(violations branches "$BAD")"
+printf 'on:\n  push:\n    branches: ["release"]\njobs: {}\n' > "$BAD/extra.yaml"
+check "a .yaml workflow is held to the rules" "extra.yaml: push triggers on branch release" "$(violations branches "$BAD")"
 
 # --- the retry pass guard ------------------------------------------------------------
 check "the retry job's guard holds every condition" "" "$(violations retry-guard)"

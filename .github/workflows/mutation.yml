@@ -41,7 +41,7 @@ name: mutation
 
 on:
   pull_request:
-    branches: ["main"]
+    branches: ["main", "develop"]
   schedule:
     - cron: "41 5 * * 1" # Monday, 05:41 UTC
   workflow_dispatch:
