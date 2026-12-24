@@ -25,6 +25,8 @@ tests/build/install-common-config.test.sh -
 tests/build/recipe-id.test.sh -
 tests/ci/decide-build.test.sh -
 tests/ci/decide-package.test.sh -
+tests/ci/dependabot/first-seen.test.sh -
+tests/ci/dependabot/merge.test.sh -
 tests/docs/contributing-workflows.test.sh -
 tests/docs/verify-key-file.test.sh -
 tests/docs/verify-second-signature.test.sh -
@@ -105,9 +107,7 @@ tests/workflows/build/reusable-build-hash.test.sh -
 tests/workflows/build/reusable-build-rootless-steps.test.sh -
 tests/workflows/build/reusable-build-upload-gate.test.sh -
 tests/workflows/build/reusable-rpm-wiring.test.sh -
-tests/workflows/dependabot/dependabot-automerge.test.sh -
 tests/workflows/dependabot/dependabot-config.test.sh -
-tests/workflows/dependabot/dependabot-rebase-only-behind.test.sh -
 tests/workflows/keyring/keyring-watch-alarm.test.sh -
 tests/workflows/keyring/keyring-watch-copy.test.sh -
 tests/workflows/keyring/keyring-watch-health.test.sh -

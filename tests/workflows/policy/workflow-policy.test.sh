@@ -108,8 +108,7 @@ for path in sorted(glob.glob(f"{root}/*.yml") + glob.glob(f"{root}/*.yaml")):
         # the image's own tools names the image it was measured on. The jobs below
         # only call gh or read strings, and are the only ones left on the moving label.
         only_gh = {
-            ("build-check.yml", "gate"), ("package-check.yml", "gate"), ("dependabot-automerge.yml", "arm"),
-            ("dependabot-automerge.yml", "disarm"), ("dependabot-automerge.yml", "rebase"),
+            ("build-check.yml", "gate"), ("package-check.yml", "gate"),
             ("release.yml", "alert"), ("watchdog.yml", "alert"),
         }
         pinned = {"ubuntu-26.04", "ubuntu-24.04-arm", "${{ inputs.runner }}"}
