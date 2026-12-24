@@ -380,7 +380,7 @@ PY
 # missed <suite> <pattern> <path>: 1 when the report names the path for the suite.
 missed() {
 	without "$1" "$2" || { echo "no-such-line"; return; }
-	if problems "$real" | grep -qF -- "read not covered: $3 ($1"; then echo 1; else echo 0; fi
+	if found="$(problems "$real")" && grep -qF -- "read not covered: $3 ($1" <<<"$found"; then echo 1; else echo 0; fi
 }
 check "without scripts/upstream the suite of the delivery lag is reported" "1" \
 	"$(missed tests/monitoring/delivery-lag.test.sh 'scripts/upstream/**' scripts/upstream/plan-release.sh)"
