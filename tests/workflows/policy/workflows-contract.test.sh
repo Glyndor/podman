@@ -138,5 +138,22 @@ else
 	fail=$((fail + 1)); echo "FAIL  reusable-build.yml: cannot find the fetch step"
 fi
 
+# --- reusable-main-guard.yml: the guard of main ------------------------------------
+# A pull request into main comes from develop, and from this repository: the name of the
+# branch alone is forgeable. The step is run here, under the shell GitHub uses, with the
+# three names it reads, so a guard that stops refusing is a red test and not a surprise.
+G="$WORK/guard"
+if step reusable-main-guard.yml develop-only "name=Require develop as source branch" "$G"; then
+	check "the guard's run block has no expression in it" 0 "$(grep -c '\${{' "$G/run.sh")"
+	run_step "$G" "$G" HEAD_REF=develop HEAD_REPO=o/r BASE_REPO=o/r
+	check "a pull request from develop of this repository passes" "0 1" "$rc $(says 'Source branch is develop.')"
+	run_step "$G" "$G" HEAD_REF=topic HEAD_REPO=o/r BASE_REPO=o/r
+	check "a pull request from another branch is refused" "1 1" "$rc $(says 'must come from develop')"
+	run_step "$G" "$G" HEAD_REF=develop HEAD_REPO=fork/r BASE_REPO=o/r
+	check "a pull request from another repository is refused" "1 1" "$rc $(says 'must come from this repository')"
+else
+	fail=$((fail + 1)); echo "FAIL  reusable-main-guard.yml: cannot find the step that requires develop"
+fi
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -60,7 +60,7 @@ case "$1 $2" in
 "api "*)
 	[ ! -e "$CASE/hang" ] || sleep 5
 	case "$url" in
-	*/commits\?sha=main*) jq -r "$filter" "$CASE/main.json" 2>/dev/null || true ;;
+	*/commits\?sha=develop*) jq -r "$filter" "$CASE/develop.json" 2>/dev/null || true ;;
 	*/commits/*/check-runs*) jq -r "$filter" "$CASE/runs.$(x="${url%/check-runs*}" && echo "${x##*/}").json" 2>/dev/null || echo 0 ;;
 	*/commits/*/pulls*) x="${url%/pulls*}" && jq -r "$filter" "$CASE/of.${x##*/}.json" 2>/dev/null || true ;;
 	*/comments*) jq -r "$filter" "$CASE/comments.json" 2>/dev/null || true ;;
@@ -80,6 +80,10 @@ case "$1 $2" in
 	*) exit 1 ;;
 	esac
 	;;
+"pr edit")
+	echo "$*" | tr '\n' ' ' >>"$CASE/done"
+	echo >>"$CASE/done"
+	;;
 "workflow run")
 	echo "$*" | tr '\n' ' ' >>"$CASE/done"
 	echo >>"$CASE/done"
@@ -97,7 +101,7 @@ chmod +x "$WORK/bin/gh"
 
 listed() { # <case> <number> [author] [draft] [cross] [base]
 	mkdir -p "$WORK/$1"
-	jq -n --argjson n "$2" --arg a "${3:-app/dependabot}" --argjson d "${4:-false}" --argjson x "${5:-false}" --arg b "${6:-main}" \
+	jq -n --argjson n "$2" --arg a "${3:-app/dependabot}" --argjson d "${4:-false}" --argjson x "${5:-false}" --arg b "${6:-develop}" \
 		'[{number:$n,author:{login:$a},isDraft:$d,isCrossRepository:$x,baseRefName:$b}]' >"$WORK/$1/list.json"
 }
 pull() { # <case> <number> <state> <update types> [branch] [title] [author]
@@ -110,7 +114,7 @@ pull() { # <case> <number> <state> <update types> [branch] [title] [author]
 	jq -n --argjson n "$2" --arg s "$3" --arg m "$message" --arg h "${5:-dependabot/github_actions/a}" \
 		--arg t "${6:-chore: bump a}" --arg b "${BODY:-}" --arg a "${7:-dependabot[bot]}" \
 		'{number:$n,title:$t,body:$b,headRefName:$h,headRefOid:"0123456789abcdef0123",mergeStateStatus:$s,changedFiles:1,
-		  author:{login:"app/dependabot"},isDraft:false,isCrossRepository:false,baseRefName:"main",
+		  author:{login:"app/dependabot"},isDraft:false,isCrossRepository:false,baseRefName:"develop",
 		  commits:[{oid:"0123456789abcdef0123",messageBody:($m + "\nSigned-off-by: dependabot[bot] <support@github.com>"),authors:[{login:$a}]}]}' >"$WORK/$1/$2.json"
 }
 go() { # <case>
@@ -166,7 +170,7 @@ check "a check that is not green waits" "0" "$(did red)"
 listed behind 4
 pull behind 4 BEHIND "patch"
 go behind
-check "behind main is written down and not merged" "1 0" "$(count behind 'issue create') $(count behind 'PUT ')"
+check "behind develop is written down and not merged" "1 0" "$(count behind 'issue create') $(count behind 'PUT ')"
 
 listed refused 4
 pull refused 4 CLEAN "patch"
@@ -174,7 +178,7 @@ touch "$WORK/refused/refuse"
 go refused
 check "a refused merge is written down" "1" "$(count refused 'issue create')"
 
-said='- #4 at 0123456789ab: it is behind main; comment @dependabot rebase on it'
+said='- #4 at 0123456789ab: it is behind develop; comment @dependabot rebase on it'
 already() { # <case> <state> <author of the comment>
 	listed "$1" 4
 	pull "$1" 4 BEHIND "patch"
@@ -200,7 +204,7 @@ jq '.baseRefName = "other"' "$WORK/turned/4.json" >"$WORK/turned/x" && mv "$WORK
 go turned
 check "a base changed since the list was read is not merged" "0" "$(did turned)"
 
-for other in "person false false main" "app/dependabot true false main" "app/dependabot false true main" "app/dependabot false false develop"; do
+for other in "person false false develop" "app/dependabot true false develop" "app/dependabot false true develop" "app/dependabot false false other"; do
 	read -r a d x b <<<"$other"
 	rm -rf "$WORK/no"
 	listed no 4 "$a" "$d" "$x" "$b"
@@ -208,6 +212,21 @@ for other in "person false false main" "app/dependabot true false main" "app/dep
 	go no
 	check "not a candidate: $other" "0" "$(did no)"
 done
+
+listed carried 4 app/dependabot false false main
+pull carried 4 CLEAN "patch"
+go carried
+check "a Dependabot pull request against main is carried to develop" "1" "$(count carried 'pr edit 4 -R o/r --base develop')"
+
+listed plain 4 person false false main
+pull plain 4 CLEAN "patch"
+go plain
+check "a pull request of somebody else against main is left alone" "0" "$(count plain 'pr edit')"
+
+listed fork 4 app/dependabot false true main
+pull fork 4 CLEAN "patch"
+go fork
+check "a pull request from a branch of another repository is left alone" "0" "$(count fork 'pr edit')"
 
 listed two 4
 jq '. + [.[0] | .number = 5]' "$WORK/two/list.json" >"$WORK/two/l" && mv "$WORK/two/l" "$WORK/two/list.json"
@@ -329,12 +348,12 @@ check "a call that hangs is cut and nothing is merged" "0" "$(count slow 'PUT ')
 left() { # <case> <who merged> <finished guard runs on the commit>
 	listed "$1" 4
 	pull "$1" 4 CLEAN "patch"
-	echo '[{"sha":"bbbb"},{"sha":"aaaa"}]' >"$WORK/$1/main.json"
+	echo '[{"sha":"bbbb"},{"sha":"aaaa"}]' >"$WORK/$1/develop.json"
 	echo '{"check_runs":[{"app":{"id":15368},"status":"completed","external_id":"judged"}]}' >"$WORK/$1/runs.aaaa.json"
 	jq -n --argjson n "$3" --arg d "${STARTED_AT:-2030-01-01T11:59:00Z}" --arg e "${EXPIRED:-}" \
 		'{check_runs:([range($n)|{app:{id:15368},status:"completed",external_id:"judged",id:1,started_at:$d}]
 		  + [{app:{id:15368},id:78,started_at:$d,external_id:"unjudged"} + (if $e == "" then {status:"in_progress"} else {status:"completed",conclusion:"failure"} end)])}' >"$WORK/$1/runs.bbbb.json"
-	echo '[{"number":9,"merge_commit_sha":"bbbb","base":{"ref":"main"},"user":{"login":"dependabot[bot]"}}]' >"$WORK/$1/of.bbbb.json"
+	echo '[{"number":9,"merge_commit_sha":"bbbb","base":{"ref":"develop"},"user":{"login":"dependabot[bot]"}}]' >"$WORK/$1/of.bbbb.json"
 	echo "$2" >"$WORK/$1/by"
 	GUARD="the guard" go "$1"
 }
@@ -403,7 +422,7 @@ pull wide 4 CLEAN "patch" "" "$(printf 'é%.0s' {1..300})"
 go wide
 check "cut by character, not by byte" "200" "$(subject wide | LC_ALL=C.UTF-8 wc -m)"
 
-ask='workflow run judge-merged.yml -R o/r --ref main -f commit='
+ask='workflow run judge-merged.yml -R o/r --ref develop -f commit='
 check "the guard is asked about the merge, last" "1" "$(tail -n 1 "$WORK/guard/done" | grep -c -- "${ask}aaaabbbbccccddddeeeeffff0000111122223333")"
 check "and about a merge never judged" "1" "$(count orphan "${ask}bbbb")"
 check "with no guard nothing is asked" "0" "$(count ok 'workflow run')"
@@ -423,7 +442,7 @@ check "a merge still without a verdict is written down" "1" "$(count orphan 'iss
 
 # The REST API and `gh pr` name the bot differently: both are it, and nothing else is.
 left named 'github-actions[bot]' 0
-echo '[{"number":9,"merge_commit_sha":"bbbb","base":{"ref":"main"},"user":{"login":"app/dependabot"}}]' >"$WORK/named/of.bbbb.json"
+echo '[{"number":9,"merge_commit_sha":"bbbb","base":{"ref":"develop"},"user":{"login":"app/dependabot"}}]' >"$WORK/named/of.bbbb.json"
 : >"$WORK/named/done"
 GUARD="the guard" go named
 check "a merge is known by either name of the bot" "merge_commit=bbbb" "$(grep '^merge_commit=' "$WORK/named/output" | tail -n 1)"
@@ -449,8 +468,8 @@ first() { # <ref> : the status of the first step
 	GITHUB_REF="$1" GITHUB_ENV="$WORK/env" bash -e "$WORK/first.sh" >/dev/null 2>&1 || rc=$?
 	echo "$rc"
 }
-check "the first step refuses a branch that is not main" "1" "$(first refs/heads/feature)"
-check "and lets main go on" "0" "$(first refs/heads/main)"
+check "the first step refuses a branch that is not develop" "1" "$(first refs/heads/feature)"
+check "and lets develop go on" "0" "$(first refs/heads/develop)"
 
 # A verdict whose mark never changes: nothing is merged, and the issue says it once, not every pass.
 left stuck 'github-actions[bot]' 0

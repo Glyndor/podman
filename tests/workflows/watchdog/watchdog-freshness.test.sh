@@ -196,6 +196,45 @@ run_step "$RALARM" CODE=2 RUN_URL=https://example.test/run/7
 check "a check that could not decide opens its own issue" "0 1" \
 	"$rc $(grep -c "create issue create --title The retry pass's freshness check could not decide" "$WORK/gh")"
 
+# --- the release pull request pass ---------------------------------------------------
+# release-pr.yml opens the release pull request once a week; if it stops firing, no release is
+# opened and nothing else notices.
+PCHECK="$WORK/pcheck"; PALARM="$WORK/palarm"
+step "Has the release pull request pass run in the last nine days" "$PCHECK" release-pr-freshness || { echo "FAIL  cannot read the release check step"; exit 1; }
+step "Open an issue, or add to the one that is open" "$PALARM" release-pr-freshness || { echo "FAIL  cannot read the release alarm step"; exit 1; }
+check "the release check and alarm have no expression in their run blocks" "0 0" \
+	"$(grep -c '\${{' "$PCHECK/run.sh") $(grep -c '\${{' "$PALARM/run.sh")"
+check "its alarm opens only on a scheduled run that failed" "failure() && github.event_name == 'schedule'" "$(cat "$PALARM/if.txt")"
+check "the workflow it watches is a scheduled one that exists" 1 \
+	"$(grep -c '^    - cron: ' "$HERE/.github/workflows/release-pr.yml")"
+runs_at 30 success
+run_step "$PCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '30 days ago' +%s)"
+check "a release pass that ran thirty hours ago passes" "0 code=0" "$rc $(cat "$WORK/output")"
+check "and it asks for the scheduled runs of release-pr.yml" 1 \
+	"$(grep -c -- 'run-list run list --workflow release-pr.yml --event schedule' "$WORK/gh")"
+runs_at 230 success
+run_step "$PCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '30 days ago' +%s)"
+check "one that last ran 230 hours ago fails" "1 code=1 1" "$rc $(cat "$WORK/output") $(says '230 hours old')"
+printf '[]' > "$WORK/runs.json"
+run_step "$PCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '2 days ago' +%s)"
+check "no run yet, two days after the workflow was added: inside the grace" "0 code=0 1" \
+	"$rc $(cat "$WORK/output") $(says 'no scheduled run has finished yet')"
+run_step "$PCHECK" RUNS="$WORK/runs.json" ADDED="$(date -d '10 days ago' +%s)"
+check "no run yet, ten days after: a miss" "1 code=1" "$rc $(cat "$WORK/output")"
+run_step "$PCHECK" RUNS="$WORK/runs.json" ADDED=""
+check "no commit that added the workflow: it cannot decide" "2 code=2" "$rc $(cat "$WORK/output")"
+run_step "$PCHECK" RUNS="$WORK/runs.json" RUNS_FAIL=1 ADDED="$(date -d '2 days ago' +%s)"
+check "a gh call that fails is a failure with its own code" "2 code=2 1" \
+	"$rc $(cat "$WORK/output") $(says 'could not list the runs of release-pr.yml')"
+run_step "$PALARM" CODE=1 RUN_URL=https://example.test/run/8
+check "a miss opens an issue named for it" "0 1" \
+	"$rc $(grep -c 'create issue create --title The release pull request pass has stopped running' "$WORK/gh")"
+check "labelled as a P2 ci bug" 1 "$(grep -c -- '--label type:bug --label prio:P2 --label area:ci' "$WORK/gh")"
+check "and the issue links the run" 1 "$(grep -c 'https://example.test/run/8' "$WORK/gh")"
+run_step "$PALARM" CODE=2 RUN_URL=https://example.test/run/9
+check "a check that could not decide opens its own issue" "0 1" \
+	"$rc $(grep -c "create issue create --title The release pull request pass's freshness check could not decide" "$WORK/gh")"
+
 # --- the mutation sweep --------------------------------------------------------------
 MCHECK="$WORK/mcheck"; MALARM="$WORK/malarm"
 step "Has the mutation sweep run in the last nine days" "$MCHECK" mutation-freshness || { echo "FAIL  cannot read the sweep's check step"; exit 1; }

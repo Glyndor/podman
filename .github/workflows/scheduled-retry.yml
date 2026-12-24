@@ -10,6 +10,7 @@ on:
     workflows:
       - "keyring watch"
       - "mutation"
+      - "Release pull request"
       - "watchdog"
     types: [completed]
     branches: [main]
@@ -59,5 +60,6 @@ jobs:
           WATCHED: >-
             keyring-watch.yml:rerun
             mutation.yml:rerun
+            release-pr.yml:rerun
             watchdog.yml:quiet
         run: bash ./scripts/monitoring/retry-scheduled.sh

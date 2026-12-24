@@ -2,6 +2,7 @@
 
 The README shows the pipeline as a diagram; these are its steps in full.
 
+- The tree that is published is the tree of `main`, and `main` only changes through the release pull request. A weekly pass (`release-pr.yml`, Mondays at 06:23 UTC) opens that pull request from `develop` into `main`, or none when `develop` holds nothing `main` lacks, and GitHub merges it with a merge commit once the checks `main` requires are green. The merge starts the plan of `release.yml` at once when it changes the recipe (`scripts/build/`, `keyring/`, `release.yml` or `reusable-build.yml`), and that run publishes what `main` holds. A change to the recipe waits for the pull request; a new upstream tag does not, because the plan runs every six hours on `main` (`17 */6 * * *`).
 - A scheduled workflow looks for the newest stable tag of [Podman](https://github.com/podman-container-tools/podman), [netavark](https://github.com/containers/netavark) and [aardvark-dns](https://github.com/containers/aardvark-dns) every six hours. Pre-releases are ignored. A new tag of any of the three starts a release.
 - Each tag must be an annotated tag signed by a key listed in [containers/release-keys](https://github.com/containers/release-keys); the keys are kept in `keyring/podman/`. An unsigned, expired or unknown signature stops the run.
 - The package is built from the official sources with the upstream `make` targets. Rust and Go come from Debian's own `trixie-backports`.

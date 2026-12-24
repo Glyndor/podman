@@ -5,6 +5,9 @@
 #   groups     every entry groups its updates, so a pull request is a pull request
 #              and not one per dependency: several open at once only wait on each
 #              other to rebase, and each of them reruns the same checks.
+#   target     every entry sends its updates to `develop`, the branch the work lands
+#              on: an update that opens against `main` waits for the release pull
+#              request and is judged by the guard of main, which refuses it.
 #   labels     every entry carries the labels of what it is: a dependency, a build
 #              or a release. The entry that watches the library which verifies the
 #              signature of a release carries the label of a security change, so a
@@ -48,6 +51,8 @@ for entry in updates:
     if where == SIGNATURE and "type:security" not in labels:
         print(f"{os.path.basename(path)}: the entry of {where}, which watches the library that verifies "
               "the signature of a release, has no type:security label")
+    if entry.get("target-branch") != "develop":
+        print(f"{os.path.basename(path)}: the entry of {where} does not send its updates to develop")
 PY
 }
 
@@ -90,6 +95,17 @@ yaml.safe_dump(doc, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=False)
 PY
 check "the library that verifies the signature without the label of a security change is named" "1" \
 	"$(violations "$BAD/dependabot.yml" | grep -c 'has no type:security label')"
+python3 - "$BAD/dependabot.yml" <<'PY'
+import sys, yaml
+path = sys.argv[1]
+doc = yaml.safe_load(open(path, encoding="utf-8"))
+for entry in doc["updates"]:
+    if entry.get("directory") == "/":
+        entry.pop("target-branch", None)
+yaml.safe_dump(doc, open(path, "w", encoding="utf-8"), sort_keys=False)
+PY
+check "an entry that does not send its updates to develop is named" "1" \
+	"$(violations "$BAD/dependabot.yml" | grep -c 'does not send its updates to develop')"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

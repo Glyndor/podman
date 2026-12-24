@@ -83,6 +83,21 @@ tests/ci/dependabot/merge.test.sh
 	tests/ci/dependabot/**
 	.github/workflows/dependabot-merge.yml
 
+tests/ci/release/pr-hold.test.sh
+	scripts/ci/release/pr.sh
+	tests/ci/release/**
+	tests/lib/release-pr-harness.sh
+
+tests/ci/release/pr-issue.test.sh
+	scripts/ci/release/pr.sh
+	tests/ci/release/**
+	tests/lib/release-pr-harness.sh
+
+tests/ci/release/pr.test.sh
+	scripts/ci/release/pr.sh
+	tests/ci/release/**
+	tests/lib/release-pr-harness.sh
+
 tests/docs/contributing-workflows.test.sh
 	CONTRIBUTING.md
 	.github/PULL_REQUEST_TEMPLATE.md
@@ -199,6 +214,7 @@ tests/quality/check-mutation-coverage.test.sh
 	.github/workflows/**
 	tests/mutation/catalog.txt
 	tests/mutation/catalog-tests.txt
+	tests/lib/release-workflow.sh
 	tests/mutation/exemptions.txt
 	.github/dependabot.yml
 
@@ -565,8 +581,5 @@ tests/workflows/watchdog/watchdog-delivery-lag.test.sh
 	scripts/build/**
 
 tests/workflows/watchdog/watchdog-freshness.test.sh
-	.github/workflows/keyring-watch.yml
-	.github/workflows/mutation.yml
-	.github/workflows/scheduled-retry.yml
-	.github/workflows/watchdog.yml
+	.github/workflows/**
 	scripts/monitoring/**

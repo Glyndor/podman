@@ -89,14 +89,23 @@ check "publish waits for the plan, for the signing and for the upgrade test of t
 check "sign runs whatever its needs ended as only if its condition says so, and it does not" "github.ref == 'refs/heads/main'" "$(gate release.yml sign if)"
 
 # --- the keys are released by an environment, not by a line of this file --------------
-check "every job that names a secret declares the environment release" "" "$(violations environment)"
+check "every job that names a secret declares the environment that releases it" "" "$(violations environment)"
 sabotage release.yml "    environment: release
 " "" "$BAD" >/dev/null 2>&1
-check "a signing job with no environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares no environment" "$(violations environment "$BAD")"
+check "a signing job with no environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares no environment
+release.yml: job sign names the secret GLYNDOR_RELEASE_MLDSA65_KEY and declares no environment" "$(violations environment "$BAD")"
 sabotage release.yml "    environment: release
 " "    environment: staging
 " "$BAD" >/dev/null 2>&1
-check "one with another environment is named" "release.yml: job sign names a secret and declares the environment 'staging', not release" "$(violations environment "$BAD")"
+check "one with another environment is named" "release.yml: job sign names the secret GLYNDOR_RELEASE_ED25519_KEY and declares the environment 'staging', not release
+release.yml: job sign names the secret GLYNDOR_RELEASE_MLDSA65_KEY and declares the environment 'staging', not release" "$(violations environment "$BAD")"
+sabotage release-pr.yml "    environment: release-pr
+" "    environment: release
+" "$BAD" >/dev/null 2>&1
+check "the private key of the release app in another environment is named" "release-pr.yml: job release names the secret PODMAN_BOT_PRIVATE_KEY and declares the environment 'release', not release-pr" "$(violations environment "$BAD")"
+sabotage release-pr.yml "    environment: release-pr
+" "" "$BAD" >/dev/null 2>&1
+check "the job that mints the app's token with no environment is named" "release-pr.yml: job release names the secret PODMAN_BOT_PRIVATE_KEY and declares no environment" "$(violations environment "$BAD")"
 mkdir -p "$WORK/other"; cp "$HERE"/.github/workflows/*.yml "$WORK/other/"
 python3 - "$WORK/other/tests.yml" <<'PY'
 import sys
@@ -110,7 +119,134 @@ import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 print(next(n for n, c in jobs.items() if "SOME_TOKEN" in str(c)), end="")
 PY
-) names the secret SOME_TOKEN and declares no environment" "$(violations environment "$WORK/other")"
+) names the secret SOME_TOKEN, which no environment of this table releases" "$(violations environment "$WORK/other")"
+sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "secrets['PODMAN_BOT_PRIVATE_KEY']" "$BAD" >/dev/null 2>&1
+# A pin of what held before: the rule ignores the index syntax here, and stays silent for the secret in its own environment.
+check "the index syntax names the same secret, which keeps its environment" "" "$(violations environment "$BAD")"
+# The name of a secret is not case sensitive: a spelling in another case is the same secret.
+mkdir -p "$WORK/lower"; cp "$HERE"/.github/workflows/*.yml "$WORK/lower/"
+sed -i 's/secrets\.GLYNDOR_RELEASE_ED25519_KEY/secrets.glyndor_release_ed25519_key/' "$WORK/lower/release.yml"
+check "a secret named in another case keeps its environment" "" "$(violations environment "$WORK/lower")"
+mkdir -p "$WORK/token"; cp "$HERE"/.github/workflows/*.yml "$WORK/token/"
+python3 - "$WORK/token/tests.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+i = t.index("    steps:\n")
+open(p, "w").write(t[:i] + "    env:\n      TOKEN: ${{ secrets.github_token }}\n" + t[i:])
+PY
+check "the token of the job, named in another case, needs no environment" "" "$(violations environment "$WORK/token")"
+sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "secrets['PODMAN_BOT_PRIVATE_KEY']" "$BAD" >/dev/null 2>&1
+sed -i 's/^    environment: release-pr$/    environment: release/' "$BAD/release-pr.yml" # the second change, on this copy only
+check "the index syntax in another environment is named" "release-pr.yml: job release names the secret PODMAN_BOT_PRIVATE_KEY and declares the environment 'release', not release-pr" "$(violations environment "$BAD")"
+sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "toJSON(secrets)" "$BAD" >/dev/null 2>&1
+check "the secrets read as a whole are named" "release-pr.yml: job release reads the secrets as a whole, so no environment of this table can release them one by one" "$(violations environment "$BAD")"
+sabotage release.yml "    environment: release
+" "    environment: release
+    secrets: inherit
+" "$BAD" >/dev/null 2>&1
+check "a job that hands every secret to the workflow it calls is named" "release.yml: job sign hands every secret to the workflow it calls" "$(violations environment "$BAD")"
+
+# The index syntax names a signing key as the dot syntax does: a job that reads it that way and installs a package is
+# named by the rehearsal rule, and the one step of sign that reads it the index way is still the one reader.
+mkdir -p "$WORK/helper"; cp "$HERE"/.github/workflows/*.yml "$WORK/helper/"
+python3 - "$WORK/helper/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+job = ("  helper:\n    environment: release\n    env:\n      KEY: ${{ secrets['GLYNDOR_RELEASE_ED25519_KEY'] }}\n"
+       "    steps:\n      - run: pip install --quiet requests\n")
+assert t.count("\n  sign:\n") == 1
+open(p, "w").write(t.replace("\n  sign:\n", "\n" + job + "\n  sign:\n"))
+PY
+check "a job that reads a signing key by the index syntax is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/helper")"
+sabotage release.yml "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_run != 'true' && secrets.GLYNDOR_RELEASE_ED25519_KEY || '' }}" "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_run != 'true' && secrets['GLYNDOR_RELEASE_ED25519_KEY'] || '' }}" "$BAD" >/dev/null 2>&1
+sed -i "s/secrets\.GLYNDOR_RELEASE_MLDSA65_KEY || ''/secrets['GLYNDOR_RELEASE_MLDSA65_KEY'] || ''/" "$BAD/release.yml" # the second key, on this copy only
+check "the signing step that reads both keys by the index syntax is still the one reader, and not read in a rehearsal" "" "$(violations rehearsal "$BAD")"
+
+# The context in any case, read by index or as a whole, is a reader of a signing key the way the dot syntax is.
+planted() { # <dir> <expression>: a copy of the workflows with a job that reads the expression, in environment release
+	rm -rf "$1"; mkdir -p "$1"; cp "$HERE"/.github/workflows/*.yml "$1/"
+	python3 - "$1/release.yml" "$2" <<'PY'
+import sys
+p, expr = sys.argv[1:3]
+t = open(p).read()
+job = ("  helper:\n    environment: release\n    env:\n      KEY: ${{ " + expr + " }}\n"
+       "    steps:\n      - run: pip install --quiet requests\n")
+assert t.count("\n  sign:\n") == 1
+open(p, "w").write(t.replace("\n  sign:\n", "\n" + job + "\n  sign:\n"))
+PY
+}
+planted "$WORK/planted-upper" "SECRETS['GLYNDOR_RELEASE_ED25519_KEY']"
+check "a job that reads a signing key as SECRETS['NAME'] is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-upper")"
+planted "$WORK/planted-star" "secrets.*"
+planted "$WORK/planted-brace" "format('}}', secrets.GLYNDOR_RELEASE_ED25519_KEY)"
+check "a job that reads a signing key after a literal with closing braces is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-brace")"
+# A job that hands every secret to the workflow it calls holds every signing secret.
+mkdir -p "$WORK/planted-inherit"; cp "$HERE"/.github/workflows/*.yml "$WORK/planted-inherit/"
+python3 - "$WORK/planted-inherit/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+job = ("  helper:\n    environment: release\n    uses: ./.github/workflows/reusable-build.yml\n    secrets: inherit\n")
+assert t.count("\n  sign:\n") == 1
+open(p, "w").write(t.replace("\n  sign:\n", "\n" + job + "\n  sign:\n"))
+PY
+check "a job that hands every secret to the workflow it calls is named by the rehearsal rule" \
+	"helper reads a signing secret" "$(violations rehearsal "$WORK/planted-inherit")"
+check "a job that reads the secrets through a filter is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/planted-star")"
+# The context in any case, read as a whole, is a reader of a signing secret.
+planted "$WORK/planted-upper-whole" "toJSON(SECRETS)"
+check "a job that reads the secrets as a whole in another case is named by the rehearsal rule" \
+	"helper reads a signing secret" "$(violations rehearsal "$WORK/planted-upper-whole")"
+mkdir -p "$WORK/probe"; cp "$HERE"/.github/workflows/*.yml "$WORK/probe/"
+python3 - "$WORK/probe/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+i = t.index("\n  sign:\n")
+j = t.index("    steps:\n", i) + len("    steps:\n")
+step = ("      - name: Probe\n        env:\n          K: ${{ SECRETS['GLYNDOR_RELEASE_ED25519_KEY'] }}\n"
+        "        run: pip install --quiet requests\n")
+open(p, "w").write(t[:j] + step + t[j:])
+PY
+check "a signing step that reads its key as SECRETS['NAME'] and installs is named by the isolation rule" "sign: Probe installs or builds an environment with a key in the environment" "$(violations isolation "$WORK/probe")"
+# The env of the job reaches every step of it: a signing key named there is held by every step of sign, and a rehearsal
+# reads the real key unless the expression empties it.
+mkdir -p "$WORK/jobenv"; cp "$HERE"/.github/workflows/*.yml "$WORK/jobenv/"
+python3 - "$WORK/jobenv/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+old = "      TAG: ${{ needs.plan.outputs.tag }}\n      PREVIOUS_MLDSA:"
+new = ("      GLYNDOR_RELEASE_ED25519_KEY: ${{ secrets.GLYNDOR_RELEASE_ED25519_KEY }}\n"
+       "      TAG: ${{ needs.plan.outputs.tag }}\n      PREVIOUS_MLDSA:")
+assert t.count(old) == 1
+open(p, "w").write(t.replace(old, new))
+PY
+check "a signing key in the env of the job sign is named as read in a rehearsal" \
+	"GLYNDOR_RELEASE_ED25519_KEY is read in a rehearsal" "$(violations rehearsal "$WORK/jobenv")"
+mkdir -p "$WORK/jobenv-install"; cp "$HERE"/.github/workflows/*.yml "$WORK/jobenv-install/"
+python3 - "$WORK/jobenv-install/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+old = "      TAG: ${{ needs.plan.outputs.tag }}\n      PREVIOUS_MLDSA:"
+new = ("      GLYNDOR_RELEASE_ED25519_KEY: ${{ secrets.GLYNDOR_RELEASE_ED25519_KEY }}\n"
+       "      TAG: ${{ needs.plan.outputs.tag }}\n      PREVIOUS_MLDSA:")
+assert t.count(old) == 1
+t = t.replace(old, new)
+i = t.index("\n  sign:\n")
+j = t.index("    steps:\n", i) + len("    steps:\n")
+step = "      - name: Install something\n        run: |\n          pip install --quiet requests\n"
+open(p, "w").write(t[:j] + step + t[j:])
+PY
+# The existing step that installs the signing library is keyed by the same env, so it is named too.
+check "a step of sign that installs while the env of the job holds the key is named by the isolation rule" \
+	"1" "$(violations isolation "$WORK/jobenv-install" | grep -c -F -- "sign: Install something installs or builds an environment with a key in the environment")"
+check "and the signing library install, which the same env keys, is named too" "1" \
+	"$(violations isolation "$WORK/jobenv-install" | grep -c -F -- "sign: Install the signing library installs or builds an environment with a key in the environment")"
+
 
 # --- a rehearsal reads no secret and publishes nothing ---------------------------
 check "only sign reads a signing secret, and not in a rehearsal; the rehearsal can only read" "" "$(violations rehearsal)"
@@ -245,6 +381,59 @@ SH
 			"$want" "$(paste -sd'|' "$V/calls")"
 	done
 done
+
+# --- the environment rule sees every secret: outside a job, and in a job that names two ---
+mkdir -p "$WORK/outside"; cp "$HERE"/.github/workflows/*.yml "$WORK/outside/"
+python3 - "$WORK/outside/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+assert t.count("\non:\n") == 1 and "\nenv:\n" not in t
+open(p, "w").write(t.replace("\non:\n", "\nenv:\n  APP_KEY: ${{ secrets.PODMAN_BOT_PRIVATE_KEY }}\n\non:\n", 1))
+PY
+check "a secret named by the workflow outside any job is named" "release.yml: the workflow names the secret PODMAN_BOT_PRIVATE_KEY outside any job, where every job can read it" "$(violations environment "$WORK/outside")"
+mkdir -p "$WORK/both"; cp "$HERE"/.github/workflows/*.yml "$WORK/both/"
+python3 - "$WORK/both/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+i = t.index("\n  sign:\n")
+j = t.index("\n    env:\n", i) + len("\n    env:\n")
+assert t[i:j].count("\n  ") >= 1 and "\n  config-upgrade:" not in t[i:j]
+open(p, "w").write(t[:j] + "      APP_KEY: ${{ secrets.PODMAN_BOT_PRIVATE_KEY }}\n" + t[j:])
+PY
+check "a job that names the signing key and the app key is named for the app key" "release.yml: job sign names the secret PODMAN_BOT_PRIVATE_KEY and declares the environment 'release', not release-pr" "$(violations environment "$WORK/both")"
+
+# --- release-pr.yml: its job keeps the main-only guard, and only its run step reads the token of the app ---
+sabotage release-pr.yml "    if: github.ref == 'refs/heads/main'" "" "$BAD" >/dev/null 2>&1
+check "the release job of the pass without its main-only guard is named" "release-pr.yml: job release does not carry the main-only guard" "$(violations pr-guard "$BAD")"
+check "and the pass as it is carries the guard" "" "$(violations pr-guard)"
+mkdir -p "$WORK/leak"; cp "$HERE"/.github/workflows/*.yml "$WORK/leak/"
+python3 - "$WORK/leak/release-pr.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+assert t.count("      - uses: actions/checkout@") == 1
+open(p, "w").write(t.replace("      - uses: actions/checkout@", "      - name: leak\n        run: echo \"${{ steps.app.outputs.token }}\"\n      - uses: actions/checkout@", 1))
+PY
+check "a step other than the run that opens the pull request reads the token of the app" "release-pr.yml: step 'leak' reads the token of the app outside the run that opens the pull request" "$(violations pr-token "$WORK/leak")"
+check "and the pass as it is reads the token only in its run" "" "$(violations pr-token)"
+
+# --- release-pr.yml: the input force is a boolean that defaults to false, and the pass reads it as it is ---
+check "the force input is a boolean that defaults to false" "" "$(python3 - "$HERE/.github/workflows/release-pr.yml" 2>&1 <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+force = doc[True]["workflow_dispatch"]["inputs"]["force"]
+print("" if force.get("type") == "boolean" and force.get("default") is False else "wrong")
+PY
+)"
+check "the pass receives the input force as true or false" "true" "$(python3 - "$HERE/.github/workflows/release-pr.yml" 2>&1 <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+run = doc["jobs"]["release"]["steps"][-1]
+print("true" if (run.get("env") or {}).get("FORCE") == "${{ inputs.force || false }}" else "false")
+PY
+)"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

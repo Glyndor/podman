@@ -343,6 +343,72 @@ jobs:
             gh issue create --title "$title" --label type:bug --label prio:P2 --label area:ci --body "$body"
           fi
 
+  # release-pr.yml opens the release pull request once a week. If it stops firing, no release is
+  # opened and nothing else notices. It fires once a week, so nine days without a finished
+  # scheduled run is a miss. Until the workflow has had that long to fire once, counted from the
+  # commit that added it, no run yet is not a miss.
+  release-pr-freshness:
+    name: release pull request freshness
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    # Ceiling, not measured: one gh call, one git log and a script that reads them.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, for the commit that added release-pr.yml.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Has the release pull request pass run in the last nine days
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAX_HOURS: "216"
+        run: |
+          runs="$RUNNER_TEMP/release-pr-runs.json"
+          if ! gh run list --workflow release-pr.yml --event schedule --limit 20 \
+            --json createdAt,conclusion > "$runs"; then
+            echo "code=2" >> "$GITHUB_OUTPUT"
+            echo "::error::could not list the runs of release-pr.yml"
+            exit 2
+          fi
+          # When the schedule began: the commit that added the workflow. Not found is
+          # left empty, and the script then reads it as a start it cannot decide on.
+          since="$(git log -1 --format=%ct --diff-filter=A -- .github/workflows/release-pr.yml)"
+          set +e
+          bash scripts/monitoring/schedule-freshness.sh "$runs" "$(date +%s)" "$MAX_HOURS" "${since:-unknown}"
+          release_pr_stale=$?
+          set -e
+          echo "code=$release_pr_stale" >> "$GITHUB_OUTPUT"
+          exit "$release_pr_stale"
+
+      - name: Open an issue, or add to the one that is open
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CODE: ${{ steps.fresh.outputs.code }}
+        run: |
+          if [ "$CODE" = "1" ]; then
+            title="The release pull request pass has stopped running"
+            body="release-pr.yml has not finished a scheduled run in the last nine days, so a release that waits for a person would wait for ever. Check that the workflow is enabled and that scheduled workflows are running in this repository. Run: $RUN_URL"
+          else
+            title="The release pull request pass's freshness check could not decide"
+            body="The check that release-pr.yml still runs could not read its runs, a date in them, or when the workflow was added. Read the run: $RUN_URL"
+          fi
+          open="$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$title" --label type:bug --label prio:P2 --label area:ci --body "$body"
+          fi
+
   # shellcheck and actionlint decide required checks and are pinned by version and sha256 in tests.yml and
   # reusable-workflow-lint.yml. Dependabot moves `uses:` pins and nothing else, so a version written as a value had no
   # update path: a frozen linter stays green while the releases after it fix bugs and learn new checks. The script compares
