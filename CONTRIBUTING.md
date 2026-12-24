@@ -1,7 +1,8 @@
 # Contributing to Glyndor/podman
 
 This repository has its own guide because the organisation's shared one
-describes a `topic → develop → main` flow that does not exist here.
+describes a `topic → develop → main` flow and the rules of each step of it.
+The flow is the one this repository follows; the rules are the ones below.
 
 Contributions are invitation-only. Bug reports and ideas through issues are
 welcome; unsolicited pull requests are not accepted.
@@ -15,10 +16,13 @@ the keys in `keyring/podman/`, builds one package for `amd64` and `arm64`, tries
 it on clean Debian 13, Ubuntu 24.04 and Ubuntu 26.04 and checks that Ubuntu
 22.04 and Debian 12 refuse it, and only then signs and publishes it.
 
-Nothing is released by hand. A change to how the package is built, anything under
-`scripts/build/`, makes the next scheduled run publish a new `+rN` release. The
-workflows call that content the recipe: its id is a hash of those files, and a
-release records the id it was built with in `components.txt`.
+Nothing is published by hand. What is published is what `main` holds, and `main`
+only changes through the release pull request. A change to how the package is
+built, anything under `scripts/build/`, publishes a new `+rN` release once that
+pull request merges: the push to `main` starts the plan at once (`release.yml`
+runs on a push that changes `scripts/build/`). The workflows call that content
+the recipe: its id is a hash of those files, and a release records the id it was
+built with in `components.txt`.
 
 Two files in `keyring/` decide the second, ML-DSA-65 signature of a release:
 `glyndor-release-mldsa65.b64` holds its public key, and the line `required` in
@@ -35,12 +39,26 @@ it is required, and a test holds them to the file.
 ## Branch flow
 
 ```
-topic branch ──PR──▶ main
+topic branch ──PR(squash)──▶ develop ──PR(merge)──▶ main
 ```
 
-There is no `develop`. Branch from `main`, open a pull request against `main`,
-squash-merge back. `Closes #N` auto-closes, because the fix lands on the default
-branch.
+Branch from `develop` and open the pull request against `develop`; it is
+squash-merged there. Only a pull request that comes from this repository's
+`develop` may target `main`: the check `develop-only` refuses every other, and so
+does a pull request from a fork. `Closes #N` auto-closes when the release pull
+request merges, because the fix lands on the default branch.
+
+The release pull request goes from `develop` to `main` and is merged with a merge
+commit, so that `main` keeps the history of `develop` and both hold the same tree.
+A weekly pass opens it: `release-pr.yml` runs on Mondays at 06:23 UTC as the
+repository's own app, `glyndor-podman-bot`, and opens none when `develop` holds
+nothing `main` lacks. It enables auto-merge, so GitHub merges the pull request once
+the checks `main` requires are green. When a person has closed the last release
+pull request, the pass holds and writes an issue that says who closed it and when;
+it stops with an error when it cannot read the comparison, the pull request or the
+rules of `main`. A maintainer can start the pass by hand with
+`gh workflow run release-pr.yml --ref main` (with `-f force=true` it opens a new
+pull request after a person closed one), or open the pull request by hand.
 
 ## Before you open a pull request
 
@@ -128,7 +146,7 @@ reason it names. Assert which failure fired, never that some failure did.
 | `reusable-dco.yml`, `reusable-line-limit.yml`, `reusable-workflow-lint.yml` | the rule behind each of the three above, which only call them. They live in this repository and are edited here, so a fix made to the organisation's workflow of the same name does not arrive by itself |
 | `reusable-main-guard.yml` | the rule behind `main-guard.yml`, which only calls it: a pull request into `main` comes from `develop` and from this repository, never from a fork |
 | `commit-hygiene.yml` | a commit carries a personal email address, or the change adds a line shaped like a credential. A repository that keeps throwaway test keys lists their paths in `.secret-scan-allow` on the base branch: one literal path per line, relative to the root, with a trailing `/` for a whole directory, and no wildcards or regular expressions (a line that has one fails the scan, naming it) |
-| `release.yml` | the scheduled plan, build, smoke test, the rpm packages of every distribution (through `reusable-rpm.yml`), signing, the upgrade from the published release with an edited `policy.json` (a job of its own, which `publish` waits for) and publish; also runs when `scripts/build`, `keyring`, `release.yml` or `reusable-build.yml` changes, and only publishes from `main`; opens an issue when a scheduled or push run fails. Signing is a job of its own, with the keys and read access only: it takes the `.deb` and the gathered rpm set by the ids the build jobs reported, outside the checkout, checks their hashes, and `scripts/release/check-artifacts.sh` requires exactly the names the tag implies before any key is read. A release missing a package, a signature or a hash is not published. The job that attests and publishes holds no key and verifies every signature again. Every job after the plan builds the commit the plan fixed |
+| `release.yml` | the scheduled plan, build, smoke test, the rpm packages of every distribution (through `reusable-rpm.yml`), signing, the upgrade from the published release with an edited `policy.json` (a job of its own, which `publish` waits for) and publish; also runs when `scripts/build`, `keyring`, `release.yml` or `reusable-build.yml` changes, and only publishes from `main`, which the release pull request brings `develop` into; opens an issue when a scheduled or push run fails. Signing is a job of its own, with the keys and read access only: it takes the `.deb` and the gathered rpm set by the ids the build jobs reported, outside the checkout, checks their hashes, and `scripts/release/check-artifacts.sh` requires exactly the names the tag implies before any key is read. A release missing a package, a signature or a hash is not published. The job that attests and publishes holds no key and verifies every signature again. Every job after the plan builds the commit the plan fixed |
 | `reusable-build.yml` | the build, the smoke test on Debian 13 and Ubuntu 24.04 and 26.04, the check that Ubuntu 22.04 and Debian 12 refuse the package, a rootless container on the runner itself, and the stop of the last container of a rootless bridge network through the API, on the runner of one architecture; `release.yml` and `build-check.yml` each call it once for amd64 (ubuntu-26.04) and once for arm64 (ubuntu-24.04-arm) |
 | `build-check.yml` | `package builds`: a pull request that touches `scripts/build/`, `scripts/verify/`, `scripts/upstream/`, `keyring/podman/`, the build workflows or `scripts/ci/decide-build.sh` compiles the package on both architectures; any other pull request skips the build and passes |
 | `reusable-package.yml` | the build of the rpm of one distribution and one architecture in the container of that distribution, hashed and uploaded before anything runs it, then, in a job of its own, its installation with the package manager of the distribution on a clean image and over the distribution's own Podman, containers with and without root, and its removal; `reusable-rpm.yml` calls it once for every row and architecture of `scripts/package/distros.txt` |
@@ -137,7 +155,7 @@ reason it names. Assert which failure fired, never that some failure did.
 | `watchdog.yml` | the newest release is missing something upstream, or a change to the build recipe, that has waited more than a day; opens an issue when the scheduled run finds it; also fails when `keyring-watch.yml` has not finished a scheduled run in two days, or `mutation.yml` in nine, and opens an issue for each; its job `tool-versions` fails when `shellcheck` or `actionlint`, which the workflows pin, have had a newer release for more than thirty days, and opens an issue (`type:deps`) |
 | `mutation.yml` | `every catalogued guard is noticed`: each entry of `tests/mutation/catalog.txt` and `catalog-tests.txt` breaks one refusal of a script or workflow, and a suite it names has to go red. Weekly and on demand every entry; on a pull request only the entries the change can affect, decided from the base commit. Weekly and on demand it also runs every suite (`full suite`, which nothing requires) |
 | `deprecations.yml` | a job of any run a pull request started carries a warning that something it uses is deprecated or is going away; it waits for the other runs of the commit to finish, holding a runner meanwhile, and fails when one cannot be read or does not finish in 90 minutes |
-| `dependabot-merge.yml` | merges a green Dependabot patch or minor seven days after it first saw what the pull request proposes (it says so in a comment there; editing or deleting that comment starts the seven days again, and so does a change in what is proposed, down to the lines next to a changed one), security updates included; anything that cannot be read as a patch or minor, a major, a removed or renamed file and a change under `.github/scripts/release/` wait for a person; what cannot merge is written in an issue |
+| `dependabot-merge.yml` | merges a green Dependabot patch or minor into `develop` seven days after it first saw what the pull request proposes (it says so in a comment there; editing or deleting that comment starts the seven days again, and so does a change in what is proposed, down to the lines next to a changed one), security updates included; anything that cannot be read as a patch or minor, a major, a removed or renamed file and a change under `.github/scripts/release/` wait for a person; what cannot merge is written in an issue |
 | `keyring-watch.yml` | the keys that sign Podman upstream are no longer the ones in `keyring/podman/`: it prepares a branch with the change and opens an issue, and it also opens one when fewer than two keys can still sign for the next sixty days |
 | `release-pr.yml` | opens the release pull request from `develop` into `main` once a week and lets GitHub merge it with a merge commit when every check the ruleset of `main` requires on the head of `develop` is green; it arms only a pull request whose head is `develop` in this repository; the pull request is opened by an app and not by the workflow's own token, so its checks run without an approval; a check that did not succeed, a required check that has not finished or has not run (only once the pull request is a day old; before that the pass says that its checks are still running), the age of the pull request and an auto-merge GitHub refused are written in one issue, which stays open while anything waits and is closed when nothing does; a release pull request that a person closed holds the pass until it is reopened, or until the workflow is started by hand with `force: true`, the input that opens a new one anyway |
 | `scheduled-retry.yml` | starts a failed scheduled run again once and opens an issue when the second attempt fails; a publication is not started again, and its first failure opens the issue |
