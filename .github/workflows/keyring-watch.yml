@@ -46,6 +46,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The copy under development is the one the next release carries, and the one
+          # the pull request this job prepares has to be based on: a branch of `main`
+          # would undo the keys `develop` already has.
+          ref: develop
 
       - name: Fetch the keys upstream publishes
         id: fetch
@@ -179,7 +183,7 @@ jobs:
             if GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
               git push -q "https://github.com/${GH_REPO}.git" "$BRANCH"; then
-              ready="The update is ready on the branch \`$BRANCH\`. Check that each key belongs to a Podman maintainer, then open the pull request: https://github.com/$GH_REPO/compare/main...$BRANCH?expand=1"
+              ready="The update is ready on the branch \`$BRANCH\`. Check that each key belongs to a Podman maintainer, then open the pull request: https://github.com/$GH_REPO/compare/develop...$BRANCH?expand=1"
             else
               ready="The workflow could not push the update branch; $by_hand"
             fi
@@ -205,6 +209,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The same copy the compare job reads: the one under development, which the
+          # next release carries.
+          ref: develop
 
       - name: At least two keys are valid for the next sixty days
         id: health
