@@ -121,6 +121,7 @@ print(next(n for n, c in jobs.items() if "SOME_TOKEN" in str(c)), end="")
 PY
 ) names the secret SOME_TOKEN, which no environment of this table releases" "$(violations environment "$WORK/other")"
 sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "secrets['PODMAN_BOT_PRIVATE_KEY']" "$BAD" >/dev/null 2>&1
+# A pin of what held before: the rule ignores the index syntax here, and stays silent for the secret in its own environment.
 check "the index syntax names the same secret, which keeps its environment" "" "$(violations environment "$BAD")"
 sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "secrets['PODMAN_BOT_PRIVATE_KEY']" "$BAD" >/dev/null 2>&1
 sed -i 's/^    environment: release-pr$/    environment: release/' "$BAD/release-pr.yml" # the second change, on this copy only
@@ -132,6 +133,23 @@ sabotage release.yml "    environment: release
     secrets: inherit
 " "$BAD" >/dev/null 2>&1
 check "a job that hands every secret to the workflow it calls is named" "release.yml: job sign hands every secret to the workflow it calls" "$(violations environment "$BAD")"
+
+# The index syntax names a signing key as the dot syntax does: a job that reads it that way and installs a package is
+# named by the rehearsal rule, and the one step of sign that reads it the index way is still the one reader.
+mkdir -p "$WORK/helper"; cp "$HERE"/.github/workflows/*.yml "$WORK/helper/"
+python3 - "$WORK/helper/release.yml" <<'PY'
+import sys
+p = sys.argv[1]
+t = open(p).read()
+job = ("  helper:\n    environment: release\n    env:\n      KEY: ${{ secrets['GLYNDOR_RELEASE_ED25519_KEY'] }}\n"
+       "    steps:\n      - run: pip install --quiet requests\n")
+assert t.count("\n  sign:\n") == 1
+open(p, "w").write(t.replace("\n  sign:\n", "\n" + job + "\n  sign:\n"))
+PY
+check "a job that reads a signing key by the index syntax is named by the rehearsal rule" "helper reads a signing secret" "$(violations rehearsal "$WORK/helper")"
+sabotage release.yml "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_run != 'true' && secrets.GLYNDOR_RELEASE_ED25519_KEY || '' }}" "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_run != 'true' && secrets['GLYNDOR_RELEASE_ED25519_KEY'] || '' }}" "$BAD" >/dev/null 2>&1
+sed -i "s/secrets\.GLYNDOR_RELEASE_MLDSA65_KEY || ''/secrets['GLYNDOR_RELEASE_MLDSA65_KEY'] || ''/" "$BAD/release.yml" # the second key, on this copy only
+check "the signing step that reads both keys by the index syntax is still the one reader, and not read in a rehearsal" "" "$(violations rehearsal "$BAD")"
 
 # --- a rehearsal reads no secret and publishes nothing ---------------------------
 check "only sign reads a signing secret, and not in a rehearsal; the rehearsal can only read" "" "$(violations rehearsal)"

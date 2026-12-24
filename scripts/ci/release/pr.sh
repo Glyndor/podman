@@ -187,7 +187,10 @@ fi
 
 # The pull request itself, read again: it must be this repository's HEAD into BASE before anything is
 # done to it.
-pr="$(gh pr view "$number" -R "$REPO" --json "$PR_FIELDS")"
+if ! pr="$(gh pr view "$number" -R "$REPO" --json "$PR_FIELDS")"; then
+	echo "::error::the release pull request #$number could not be read"
+	exit 1
+fi
 if [ "$(jq -r --arg h "$HEAD" --arg b "$BASE" \
 	'if .isCrossRepository == false and .headRefName == $h and .baseRefName == $b then "yes" else "no" end' <<<"$pr")" != yes ]; then
 	say "the release pull request #$number does not come from $REPO/$HEAD into $BASE; it is left alone"
@@ -204,7 +207,10 @@ if [ "$(auto_on "$pr")" = yes ]; then
 else
 	if gh pr merge "$number" -R "$REPO" --auto --merge >/dev/null </dev/null; then
 		# Asked again of the pull request itself: the exit status of the call is not the answer.
-		pr="$(gh pr view "$number" -R "$REPO" --json "$PR_FIELDS")"
+		if ! pr="$(gh pr view "$number" -R "$REPO" --json "$PR_FIELDS")"; then
+			echo "::error::the release pull request #$number could not be read again; whether auto-merge is on is not known"
+			exit 1
+		fi
 		if [ "$(auto_on "$pr")" = yes ]; then
 			auto="yes"
 			say "auto-merge is enabled on the release pull request #$number"
@@ -233,7 +239,8 @@ failed="$(jq -r '[.statusCheckRollup[]?
 # The required checks of main, read from its ruleset. A required check that has not run at all is
 # a wait, and so is one that has not finished, or a check that runs and has not finished.
 if ! required="$(gh api "repos/$REPO/rules/branches/$BASE" \
-	| jq -c '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | unique')"; then
+	| jq -c '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | unique')" ||
+	[ -z "$required" ]; then
 	echo "::error::the rules of $BASE could not be read; what waits for a person is not known"
 	exit 1
 fi

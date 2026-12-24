@@ -11,7 +11,7 @@ violations() {
 	local file=release.yml
 	case "$1" in pr-*) file=release-pr.yml ;; esac
 	python3 - "$1" "${2:-$HERE/.github/workflows}/$file" 2>&1 <<'PY' || echo "rule failed"
-import re, sys, yaml
+import glob, json, os, re, sys, yaml
 
 rule, path = sys.argv[1:3]
 with open(path) as fh:
@@ -19,6 +19,24 @@ with open(path) as fh:
 GUARD = "github.ref == 'refs/heads/main'"
 # publish never runs in a rehearsal, and the check that ends a rehearsal runs only in one.
 EXTRA = {"publish": " && needs.plan.outputs.dry_run != 'true'", "rehearsal": " && needs.plan.outputs.dry_run == 'true'"}
+# The ways a workflow names a secret, shared by every rule that decides whether a job holds one. The same forms are
+# read by the tooling-isolation rule in .github/workflows/reusable-workflow-lint.yml (SECRET_RE, which is a regular
+# expression of its own, because that workflow cannot import this file): change the two together.
+# The two ways an expression names one secret: `secrets.NAME` and `secrets['NAME']` (the quotes of the second
+# reach this text as ' or as \", after json.dumps), and the way it names them all: `toJSON(secrets)`,
+# `secrets[<expression>]`, `secrets.*`.
+ONE = r"(?<![\w.-])secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'|\\\")([A-Za-z_][A-Za-z0-9_]*)(?:'|\\\")\s*\])"
+def expressions(node):
+    # Only inside an expression: `check-secrets.sh` is a file name, not a secret.
+    return re.findall(r"\$\{\{.*?\}\}", json.dumps(node))
+def named(node):
+    return [n for e in expressions(node) for a, b in re.findall(ONE, e) for n in [a or b] if n != "GITHUB_TOKEN"]
+def whole(node):
+    # What is left of an expression once every secret it names one by one is taken out.
+    return any(re.search(r"(?<![\w.-])secrets(?![\w-])", re.sub(ONE, "", e)) for e in expressions(node))
+def signing(node):
+    # A signing secret of this repository, named one by one or read as a whole.
+    return whole(node) or any(n.startswith("GLYNDOR_RELEASE") for n in named(node))
 
 if rule == "guard":
     # plan, sign and publish always, and any other job that can write to the repository:
@@ -41,24 +59,12 @@ elif rule == "environment":
     # `release-pr`, whose policy admits `main` only, so that job cannot run from another branch. The environment does not
     # keep an organization secret away from a workflow file that a branch adds; only who can push a branch to this
     # repository can add one. A secret the table does not name is named too: the table has to be complete.
-    import glob, json, os
+    import glob, os
     ENVIRONMENTS = {
         "GLYNDOR_RELEASE_ED25519_KEY": "release",
         "GLYNDOR_RELEASE_MLDSA65_KEY": "release",
         "PODMAN_BOT_PRIVATE_KEY": "release-pr",
     }
-    # The two ways an expression names one secret: `secrets.NAME` and `secrets['NAME']` (the quotes of the second
-    # reach this text as ' or as \", after json.dumps).
-    ONE = r"(?<![\w.-])secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'|\\\")([A-Za-z_][A-Za-z0-9_]*)(?:'|\\\")\s*\])"
-    def expressions(node):
-        # Only inside an expression: `check-secrets.sh` is a file name, not a secret.
-        return re.findall(r"\$\{\{.*?\}\}", json.dumps(node))
-    def named(node):
-        return [n for e in expressions(node) for a, b in re.findall(ONE, e) for n in [a or b] if n != "GITHUB_TOKEN"]
-    def whole(node):
-        # What is left of an expression once every secret it names one by one is taken out: `toJSON(secrets)`,
-        # `secrets[matrix.key]`, `secrets.*`.
-        return any(re.search(r"(?<![\w.-])secrets(?![\w-])", re.sub(ONE, "", e)) for e in expressions(node))
     for path in sorted(glob.glob(os.path.join(os.path.dirname(sys.argv[2]), "*.y*ml"))):
         fname = os.path.basename(path)
         doc = yaml.safe_load(open(path)) or {}
@@ -101,15 +107,15 @@ elif rule == "rehearsal":
     import json
     for name, cfg in jobs.items():
         text = json.dumps(cfg)
-        if "secrets.GLYNDOR_RELEASE" in text and name != "sign":
+        if signing(cfg) and name != "sign":
             print(f"{name} reads a signing secret")
     sign_env = [s.get("env") or {} for s in jobs["sign"]["steps"]]
-    keys = [e for e in sign_env if any("secrets.GLYNDOR_RELEASE" in str(v) for v in e.values())]
+    keys = [e for e in sign_env if signing(e)]
     if len(keys) != 1:
         print(f"{len(keys)} steps of sign read the signing secrets, expected 1")
     else:
         for k, v in keys[0].items():
-            if "secrets.GLYNDOR_RELEASE" in str(v) and not str(v).startswith("${{ needs.plan.outputs.dry_run != 'true' && "):
+            if signing({k: v}) and not str(v).startswith("${{ needs.plan.outputs.dry_run != 'true' && "):
                 print(f"{k} is read in a rehearsal")
     r = jobs.get("rehearsal")
     if r is None:
@@ -179,7 +185,6 @@ elif rule == "isolation":
     # artifacts are third-party output: they are downloaded one by name, outside the
     # checkout, and nothing that runs while a key is in the environment installs, imports
     # or starts an interpreter in the directory that holds them.
-    held = re.compile(r"secrets\.GLYNDOR_RELEASE")
     for name in ("sign", "publish"):
         for step in jobs[name]["steps"]:
             label = step.get("name") or step.get("uses") or "a step"
@@ -207,7 +212,7 @@ elif rule == "isolation":
                 if not str(with_.get("path", "")).startswith("${{ runner.temp }}/"):
                     print(f"{name}: a download goes somewhere other than runner.temp")
             run = str(step.get("run", ""))
-            keyed = bool(held.search(str(step.get("env", ""))))
+            keyed = signing(step.get("env") or {})
             if keyed and re.search(r"\bpip\b|-m venv", run):
                 print(f"{name}: {label} installs or builds an environment with a key in the environment")
             if keyed and re.search(r"working-directory", str(step)) and re.search(r"built|signed|stage", str(step.get("working-directory", ""))):

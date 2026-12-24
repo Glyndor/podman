@@ -110,6 +110,21 @@ if step reusable-workflow-lint.yml workflow-lint "name=A job holding a secret mu
 	check "an env of the workflow that names no secret holds none" 0 "$rc"
 	isolate "$(printf 'env:\n  T: ${{ secrets.TOKEN }}\njobs:\n  j:\n    steps:\n      - run: echo nothing installed\n')"
 	check "and a secret there with nothing installed passes" 0 "$rc"
+	# The other spellings of a secret, each in a job that installs with pip: the index syntax with either quote,
+	# the secrets read as a whole, and a job that hands every secret to the workflow it calls.
+	holding() { # <expression>: a job whose env holds it and whose step installs a package
+		isolate "$(printf 'jobs:\n  j:\n    env:\n      T: %s\n    steps:\n      - run: |\n          pip install --quiet requests\n' "$1")"
+	}
+	pip_refused="job \`j\` installs third-party tooling while holding a secret: \`pip install --quiet requests\`"
+	holding "\${{ secrets['GLYNDOR_RELEASE_ED25519_KEY'] }}"
+	check "a job holding a signing key by the index syntax with single quotes that installs is refused, and named" "1 1" \
+		"$rc $(says "$pip_refused")"
+	holding "\${{ secrets[\"GLYNDOR_RELEASE_ED25519_KEY\"] }}"
+	check "the same with double quotes is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	holding "\${{ toJSON(secrets) }}"
+	check "a job holding the secrets as a whole that installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
+	isolate "$(printf 'jobs:\n  j:\n    secrets: inherit\n    steps:\n      - run: |\n          pip install --quiet requests\n')"
+	check "a job that hands every secret to the workflow it calls and installs is refused, and named" "1 1" "$rc $(says "$pip_refused")"
 	# One case per installer the rule knows, each paired with the same line in a job
 	# that holds no secret, so a refusal is the installer's and not the fixture's.
 	installer() { # <command>: the same step with and without a secret in its job

@@ -114,6 +114,7 @@ go autounreadable
 check "the pass says auto-merge is not read back as on, although GitHub accepted the call" "1" \
 	"$(said autounreadable 'auto-merge is not on the release pull request #42, although GitHub accepted the call')"
 check "and the issue of what waits is not closed" "0" "$(count autounreadable 'issue close')"
+check "and a field of another shape is read as no, with no error of the reader in the output" "0" "$(grep -c '^jq' "$WORK/autounreadable/out" || true)"
 
 # --- the rules of main cannot be read: the pass stops and says so -------------------
 setup norules
@@ -126,6 +127,54 @@ check "the output says the rules of main could not be read" "1" \
 	"$(grep -c -F -- '::error::the rules of main could not be read; what waits for a person is not known' "$WORK/norules/out" || true)"
 check "and it does not close the issue" "0" "$(count norules 'issue close')"
 check "and it does not edit the issue" "0" "$(count norules 'issue edit')"
+
+# --- the pull request cannot be read: the pass stops and says which one, and changes nothing ----
+setup unreadablepr
+pull unreadablepr 42 no
+rm "$WORK/unreadablepr/pr.json"
+go unreadablepr
+check "the pass exits with an error" "1" "$(code unreadablepr)"
+check "the output names the pull request as one that could not be read" "1" \
+	"$(grep -c -F -- '::error::the release pull request #42 could not be read' "$WORK/unreadablepr/out" || true)"
+check "and it enables no auto-merge" "0" "$(count unreadablepr 'pr merge')"
+check "and it closes no issue" "0" "$(count unreadablepr 'issue close')"
+
+# --- the pull request is read again after auto-merge was asked for, and that read fails --------
+# The harness answers every read alike, so this case puts a stand-in in front of it that fails the second read only,
+# and puts the harness's stand-in back after the case.
+setup readback
+pull readback 42 no
+mv "$WORK/bin/gh" "$WORK/gh.stand-in"
+cat >"$WORK/bin/gh" <<SH
+#!/usr/bin/env bash
+# The stand-in of the harness, except that the second read of the pull request fails.
+if [ "\$1 \$2" = "pr view" ]; then
+	n=\$(( \$(cat "\$CASE/views" 2>/dev/null || echo 0) + 1 ))
+	echo "\$n" >"\$CASE/views"
+	[ "\$n" -lt 2 ] || { echo "gh: could not read the pull request" >&2; exit 1; }
+fi
+exec "$WORK/gh.stand-in" "\$@"
+SH
+chmod +x "$WORK/bin/gh"
+go readback
+mv "$WORK/gh.stand-in" "$WORK/bin/gh"
+check "the pass exits with an error when the pull request cannot be read again" "1" "$(code readback)"
+check "the output names it as one that could not be read again" "1" \
+	"$(grep -c -F -- '::error::the release pull request #42 could not be read again' "$WORK/readback/out" || true)"
+check "and it closes no issue" "0" "$(count readback 'issue close')"
+check "and it edits no issue" "0" "$(count readback 'issue edit')"
+
+# --- the rules of main answer with no body: the same end as a rules read that fails ----
+setup emptyrules
+pull emptyrules 42 yes
+: >"$WORK/emptyrules/rules.json"
+echo '[{"number": 9, "title": "The release pull request is waiting for a person", "user": {"login": "github-actions[bot]"}, "state": "open", "body": "x"}]' >"$WORK/emptyrules/issues.json"
+go emptyrules
+check "the pass exits with an error" "1" "$(code emptyrules)"
+check "the output says the rules of main could not be read" "1" \
+	"$(grep -c -F -- '::error::the rules of main could not be read; what waits for a person is not known' "$WORK/emptyrules/out" || true)"
+check "and it does not close the issue" "0" "$(count emptyrules 'issue close')"
+check "and it does not edit the issue" "0" "$(count emptyrules 'issue edit')"
 
 # --- auto-merge that GitHub refuses -------------------------------------------------
 setup refused

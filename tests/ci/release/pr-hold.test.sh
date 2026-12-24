@@ -60,6 +60,7 @@ check "the output says who closed it could not be read" "1" \
 check "and the pass exits 0" "0" "$(code unreadable)"
 
 # --- the events are read and list no close: the default is an unknown user ----------
+# A pin of what held before: a read that lists no close holds as an unknown user (the refuse-events case discriminates the guard).
 setup noevent
 closed noevent 17 null 2026-12-10T10:00:00Z alice
 echo '[]' >"$WORK/noevent/events.json"
