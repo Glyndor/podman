@@ -11,7 +11,8 @@
 # otherwise. The script holds no list of check names for that reason: it asks the ruleset of main
 # which checks are required, to say which of them have not finished or have not run. Those checks
 # are a wait only on a pull request older than CHECKS_WAIT_AFTER_HOURS; younger, the pass only says
-# that they are still running. A check that finished without passing is a wait at any age.
+# that they are still running. A check that finished without passing is a wait at any age. When the
+# rules of main cannot be read the pass stops with an error, because what waits is then not known.
 #
 # Only this repository's `develop` is armed. The listing keeps the pull requests whose head branch
 # and head repository are this repository's `develop`, and the pull request is read again, with
@@ -20,7 +21,8 @@
 #
 # A release pull request that a person closed is not replaced. The pass waits, says who closed it
 # and when, and resumes when that pull request is reopened or the pass is started by hand with
-# `force` set to true. A pull request the app itself closed holds nothing.
+# `force` set to true. A pull request the app itself closed holds nothing. When who closed it cannot be
+# read, the pass takes it as closed by a person and keeps the hold.
 #
 # Two tokens, and each one does only its own work: the app's installation token opens the pull
 # request and enables auto-merge, and the job's own token writes the issue that says what waits
@@ -72,8 +74,12 @@ note() { printf '%s\n' "$*" >>"$SUMMARY"; }
 # The age of a pull request changes every week, so a line is compared with what the comments hold
 # without it: a week that says the same thing adds no comment.
 age_free() { sed -E 's/ is [0-9]+ day\(s\) old/ is old/' <<<"$1"; }
-# Whether a pull request has auto-merge on, as GitHub reports it.
-auto_on() { jq -r 'if (.autoMergeRequest.enabledAt // null) == null then "no" else "yes" end' <<<"$1"; }
+# Whether a pull request has auto-merge on, as GitHub reports it. Only an object with the time it was
+# enabled is a yes: null, a field of another shape or a pull request that cannot be read are all a no.
+auto_on() {
+	jq -r 'if (.autoMergeRequest | type) == "object" and (.autoMergeRequest.enabledAt // null) != null then "yes" else "no" end' \
+		<<<"$1" 2>/dev/null || echo no
+}
 
 # What waits for a person is written in one issue, with the same title every week: the issue is
 # updated and not duplicated. The body says what waits now, with its age, and is rewritten every
@@ -132,8 +138,15 @@ closed_hold() {
 		<<<"$closed")"
 	[ -n "$row" ] || return 0
 	number="$(jq -r .number <<<"$row")"
-	closer="$(gh api --paginate "repos/$REPO/issues/$number/events?per_page=100" \
-		| jq -rs '[.[][] | select(.event == "closed") | .actor.login] | last // "an unknown user"')"
+	# Read with the app's token: the events of a public repository are open to any token. A read that fails
+	# does not release the hold: the pull request was closed, and by whom is not known.
+	if ! closer="$(gh api --paginate "repos/$REPO/issues/$number/events?per_page=100" \
+		| jq -rs '[.[][] | select(.event == "closed") | .actor.login] | last // "an unknown user"')" ||
+		[ -z "$closer" ]; then
+		closer="an unknown user"
+		say "who closed the release pull request #$number could not be read; it is taken as closed by a person"
+		note "who closed the release pull request #$number could not be read; it is taken as closed by a person"
+	fi
 	[ "$closer" = "$APP" ] && return 0
 	hold="the release pull request #$number was closed by $closer on $(jq -r .closed_at <<<"$row"); the release waits for a person: it resumes when that pull request is reopened or the pass is started by hand with force: true"
 }
@@ -183,10 +196,12 @@ if [ "$(jq -r --arg h "$HEAD" --arg b "$BASE" \
 fi
 
 # Auto-merge is the merge: GitHub merges the pull request when every required check of the head
-# of HEAD is green, and never otherwise. A refusal is what waits for a person.
-auto="yes"
-if [ "$(auto_on "$pr")" = no ]; then
-	auto="no"
+# of HEAD is green, and never otherwise. A refusal is what waits for a person. Anything but a yes
+# from auto_on is taken as not enabled, so the call is made.
+auto="no"
+if [ "$(auto_on "$pr")" = yes ]; then
+	auto="yes"
+else
 	if gh pr merge "$number" -R "$REPO" --auto --merge >/dev/null </dev/null; then
 		# Asked again of the pull request itself: the exit status of the call is not the answer.
 		pr="$(gh pr view "$number" -R "$REPO" --json "$PR_FIELDS")"
@@ -205,7 +220,8 @@ fi
 # The checks that did not succeed. A check that has not finished is not a failure: it is a wait,
 # below. A name is cut of control characters and kept to 120 characters: the same expression as the
 # title of a Dependabot pull request in scripts/ci/dependabot/merge.sh, with a shorter cap, so a
-# check cannot write a line of its own into the issue.
+# check cannot write a line of its own into the issue. The required checks of the ruleset are cut the same way,
+# in the program below; the comparison with the rollup stays on the raw name.
 failed="$(jq -r '[.statusCheckRollup[]?
 	| (.conclusion // .state // "") as $c
 	| (.status // "") as $s
@@ -216,19 +232,25 @@ failed="$(jq -r '[.statusCheckRollup[]?
 
 # The required checks of main, read from its ruleset. A required check that has not run at all is
 # a wait, and so is one that has not finished, or a check that runs and has not finished.
-required="$(gh api "repos/$REPO/rules/branches/$BASE" \
-	| jq -c '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | unique')"
+if ! required="$(gh api "repos/$REPO/rules/branches/$BASE" \
+	| jq -c '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | unique')"; then
+	echo "::error::the rules of $BASE could not be read; what waits for a person is not known"
+	exit 1
+fi
 pending="$(jq -r --argjson req "$required" '
 	def unfinished: (((.status // "") | ascii_downcase) as $s | $s != "" and $s != "completed")
 		or (((.state // "") | ascii_downcase) == "pending");
+	# A name is shown cut of control characters and kept to 120 characters, whoever wrote it: a check of the
+	# pull request or a required check of the ruleset.
+	def shown: gsub("[[:cntrl:]]"; "") | .[0:120];
 	. as $pr
 	| ([ $req[] as $c
 		| ([$pr.statusCheckRollup[]? | select((.name // .context) == $c)]) as $hits
-		| if ($hits | length) == 0 then "\($c) (has not run)"
-		  elif any($hits[]; unfinished) then "\($c) (not finished)"
+		| if ($hits | length) == 0 then "\($c | shown) (has not run)"
+		  elif any($hits[]; unfinished) then "\($c | shown) (not finished)"
 		  else empty end ]
 	   + [ $pr.statusCheckRollup[]? | select(unfinished)
-		| "\((.name // .context // "a check") | gsub("[[:cntrl:]]"; "") | .[0:120]) (not finished)" ])
+		| "\((.name // .context // "a check") | shown) (not finished)" ])
 	| unique | join(", ")' <<<"$pr")"
 
 # What waits for a person: a check that did not succeed, a wait for checks, and an auto-merge GitHub

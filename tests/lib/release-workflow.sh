@@ -34,28 +34,43 @@ if rule == "guard":
         elif str(jobs[name].get("if", "")).strip() not in (GUARD, GUARD + EXTRA.get(name, "\0")):
             print(f"job {name} does not carry the main-only guard")
 elif rule == "environment":
-    # A secret that a workflow names is read only by a job that declares the environment whose policy releases it: the
-    # `if:` of a workflow is a line a branch can delete, and the policy of an environment is not in the workflow. Every
+    # A secret that a workflow names is named by a job that declares the environment of this table for it. Every
     # workflow of the directory is read, not only release.yml, and the whole document: a secret named outside any job is
-    # read by every job, so no environment can keep it away from a branch. Each secret has the environment that releases
-    # it: the signing keys are released by `release`, the private key of the release app by `release-pr`. A secret the
-    # table does not name is named too: the table has to be complete.
+    # read by every job, so no environment can keep it away from a branch. The signing keys are released by the policy
+    # of `release`. The private key of the release app is an organization secret: the job that names it declares
+    # `release-pr`, whose policy admits `main` only, so that job cannot run from another branch. The environment does not
+    # keep an organization secret away from a workflow file that a branch adds; only who can push a branch to this
+    # repository can add one. A secret the table does not name is named too: the table has to be complete.
     import glob, json, os
     ENVIRONMENTS = {
         "GLYNDOR_RELEASE_ED25519_KEY": "release",
         "GLYNDOR_RELEASE_MLDSA65_KEY": "release",
         "PODMAN_BOT_PRIVATE_KEY": "release-pr",
     }
-    def named(node):
+    # The two ways an expression names one secret: `secrets.NAME` and `secrets['NAME']` (the quotes of the second
+    # reach this text as ' or as \", after json.dumps).
+    ONE = r"(?<![\w.-])secrets(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'|\\\")([A-Za-z_][A-Za-z0-9_]*)(?:'|\\\")\s*\])"
+    def expressions(node):
         # Only inside an expression: `check-secrets.sh` is a file name, not a secret.
-        return [n for e in re.findall(r"\$\{\{.*?\}\}", json.dumps(node))
-                for n in re.findall(r"(?<![\w.-])secrets\.([A-Za-z_][A-Za-z0-9_]*)", e) if n != "GITHUB_TOKEN"]
+        return re.findall(r"\$\{\{.*?\}\}", json.dumps(node))
+    def named(node):
+        return [n for e in expressions(node) for a, b in re.findall(ONE, e) for n in [a or b] if n != "GITHUB_TOKEN"]
+    def whole(node):
+        # What is left of an expression once every secret it names one by one is taken out: `toJSON(secrets)`,
+        # `secrets[matrix.key]`, `secrets.*`.
+        return any(re.search(r"(?<![\w.-])secrets(?![\w-])", re.sub(ONE, "", e)) for e in expressions(node))
     for path in sorted(glob.glob(os.path.join(os.path.dirname(sys.argv[2]), "*.y*ml"))):
         fname = os.path.basename(path)
         doc = yaml.safe_load(open(path)) or {}
         for secret in sorted(set(named({k: v for k, v in doc.items() if k != "jobs"}))):
             print(f"{fname}: the workflow names the secret {secret} outside any job, where every job can read it")
+        if whole({k: v for k, v in doc.items() if k != "jobs"}):
+            print(f"{fname}: the workflow reads the secrets as a whole outside any job, where every job can read them")
         for name, cfg in (doc.get("jobs") or {}).items():
+            if whole(cfg):
+                print(f"{fname}: job {name} reads the secrets as a whole, so no environment of this table can release them one by one")
+            if cfg.get("secrets") == "inherit":
+                print(f"{fname}: job {name} hands every secret to the workflow it calls")
             for secret in named(cfg):
                 if secret not in ENVIRONMENTS:
                     print(f"{fname}: job {name} names the secret {secret}, which no environment of this table releases")

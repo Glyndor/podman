@@ -47,6 +47,26 @@ echo '[{"event": "closed", "actor": {"login": "alice"}}]' >"$WORK/older/events.j
 go older
 check "a pull request closed before the last merge does not hold the pass" "1" "$(count older 'POST repos/o/r/pulls')"
 
+# --- who closed it cannot be read: the hold stands, and the pass says so -------------
+setup unreadable
+closed unreadable 17 null 2026-12-10T10:00:00Z alice
+touch "$WORK/unreadable/refuse-events"
+go unreadable
+check "no new release pull request is opened when who closed it cannot be read" "0" "$(count unreadable 'POST repos/o/r/pulls')"
+check "and no auto-merge is enabled" "0" "$(count unreadable 'pr merge')"
+check "the issue says it was closed by an unknown user" "1" "$(count unreadable 'closed by an unknown user on 2026-12-10T10:00:00Z')"
+check "the output says who closed it could not be read" "1" \
+	"$(grep -c -- 'who closed the release pull request #17 could not be read' "$WORK/unreadable/out" || true)"
+check "and the pass exits 0" "0" "$(code unreadable)"
+
+# --- the events are read and list no close: the default is an unknown user ----------
+setup noevent
+closed noevent 17 null 2026-12-10T10:00:00Z alice
+echo '[]' >"$WORK/noevent/events.json"
+go noevent
+check "no new release pull request is opened when no close is listed" "0" "$(count noevent 'POST repos/o/r/pulls')"
+check "the issue says it was closed by an unknown user" "1" "$(count noevent 'closed by an unknown user')"
+
 # --- started by hand with force: true, it opens the pull request anyway --------------
 setup forced
 closed forced 17 null 2026-12-10T10:00:00Z alice

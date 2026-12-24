@@ -94,6 +94,39 @@ check "it says how old the pull request is" "1" "$(count red "is $(days 2026-01-
 check "and it is written with the token of the job" "1" "$(count red 'issue create -R o/r --title The release pull request is waiting for a person.* | job-token')"
 check "and the pull request was read with the token of the app" "1" "$(count red 'pr view 42 -R o/r.* | app-token')"
 
+# --- auto-merge that cannot be read as on is not taken as on -----------------------------
+setup automalformed
+pull automalformed 42 no
+jq '.autoMergeRequest = "yes"' "$WORK/automalformed/pr.json" >"$WORK/automalformed/pr.new" && mv "$WORK/automalformed/pr.new" "$WORK/automalformed/pr.json"
+go automalformed
+check "a field that is not an object is not read as on: the call to enable auto-merge is made once" "1" \
+	"$(count automalformed 'pr merge 42 -R o/r --auto --merge')"
+check "and the pass reads back that it is on" "1" \
+	"$(grep -c -- 'auto-merge is enabled on the release pull request' "$WORK/automalformed/out" || true)"
+
+# --- auto-merge that GitHub accepts but whose field cannot be read is not closed as nothing waits ---
+setup autounreadable
+pull autounreadable 42 no
+jq '.autoMergeRequest = "yes"' "$WORK/autounreadable/pr.json" >"$WORK/autounreadable/pr.new" && mv "$WORK/autounreadable/pr.new" "$WORK/autounreadable/pr.json"
+touch "$WORK/autounreadable/silent"
+echo '[{"number": 9, "title": "The release pull request is waiting for a person", "user": {"login": "github-actions[bot]"}, "state": "open", "body": "x"}]' >"$WORK/autounreadable/issues.json"
+go autounreadable
+check "the pass says auto-merge is not read back as on, although GitHub accepted the call" "1" \
+	"$(said autounreadable 'auto-merge is not on the release pull request #42, although GitHub accepted the call')"
+check "and the issue of what waits is not closed" "0" "$(count autounreadable 'issue close')"
+
+# --- the rules of main cannot be read: the pass stops and says so -------------------
+setup norules
+pull norules 42 yes
+touch "$WORK/norules/refuse-rules"
+echo '[{"number": 9, "title": "The release pull request is waiting for a person", "user": {"login": "github-actions[bot]"}, "state": "open", "body": "x"}]' >"$WORK/norules/issues.json"
+go norules
+check "the pass exits with an error" "1" "$(code norules)"
+check "the output says the rules of main could not be read" "1" \
+	"$(grep -c -F -- '::error::the rules of main could not be read; what waits for a person is not known' "$WORK/norules/out" || true)"
+check "and it does not close the issue" "0" "$(count norules 'issue close')"
+check "and it does not edit the issue" "0" "$(count norules 'issue edit')"
+
 # --- auto-merge that GitHub refuses -------------------------------------------------
 setup refused
 pull refused 42 no

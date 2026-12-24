@@ -69,6 +69,18 @@ go forged
 check "the check name reaches the issue without the line break" "1" "$(grep -c 'secretscan (failure)' "$WORK/forged/raw" || true)"
 check "and no line of the issue starts with the rest of the name" "0" "$(grep -c '^scan (failure)' "$WORK/forged/raw" || true)"
 
+# --- a required context from the ruleset cannot write a line of its own either, nor be longer than 120 --
+setup forgedcontext
+pull forgedcontext 42 yes '[]'
+long="$(printf 'a%.0s' {1..200})"
+jq -n --arg long "$long" '[{type: "required_status_checks", parameters: {required_status_checks: [{context: "real check\nforged: a line of its own"}, {context: $long}]}}]' >"$WORK/forgedcontext/rules.json"
+echo "$BOT_ISSUE" >"$WORK/forgedcontext/issues.json"
+go forgedcontext
+check "the required context reaches the issue without the line break" "1" "$(count forgedcontext 'issue edit 9 .*real checkforged: a line of its own (has not run)')"
+check "and no line of what was recorded begins with the rest of it" "0" "$(grep -c '^forged:' "$WORK/forgedcontext/raw" || true)"
+check "a required context of 200 letters reaches the issue at 120 of them" "1" "$(count forgedcontext 'issue edit 9 .*[^a]a\{120\} (has not run)')"
+check "and not at 121" "0" "$(count forgedcontext 'a\{121\}')"
+
 # --- checks of a pull request younger than a day are not yet a wait ---------------------
 # age <case> <hours|unreadable>: the pull request of the case was created that many hours ago, or with a date that cannot be read.
 age() {

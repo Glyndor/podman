@@ -120,6 +120,18 @@ jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 print(next(n for n, c in jobs.items() if "SOME_TOKEN" in str(c)), end="")
 PY
 ) names the secret SOME_TOKEN, which no environment of this table releases" "$(violations environment "$WORK/other")"
+sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "secrets['PODMAN_BOT_PRIVATE_KEY']" "$BAD" >/dev/null 2>&1
+check "the index syntax names the same secret, which keeps its environment" "" "$(violations environment "$BAD")"
+sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "secrets['PODMAN_BOT_PRIVATE_KEY']" "$BAD" >/dev/null 2>&1
+sed -i 's/^    environment: release-pr$/    environment: release/' "$BAD/release-pr.yml" # the second change, on this copy only
+check "the index syntax in another environment is named" "release-pr.yml: job release names the secret PODMAN_BOT_PRIVATE_KEY and declares the environment 'release', not release-pr" "$(violations environment "$BAD")"
+sabotage release-pr.yml "secrets.PODMAN_BOT_PRIVATE_KEY" "toJSON(secrets)" "$BAD" >/dev/null 2>&1
+check "the secrets read as a whole are named" "release-pr.yml: job release reads the secrets as a whole, so no environment of this table can release them one by one" "$(violations environment "$BAD")"
+sabotage release.yml "    environment: release
+" "    environment: release
+    secrets: inherit
+" "$BAD" >/dev/null 2>&1
+check "a job that hands every secret to the workflow it calls is named" "release.yml: job sign hands every secret to the workflow it calls" "$(violations environment "$BAD")"
 
 # --- a rehearsal reads no secret and publishes nothing ---------------------------
 check "only sign reads a signing secret, and not in a rehearsal; the rehearsal can only read" "" "$(violations rehearsal)"

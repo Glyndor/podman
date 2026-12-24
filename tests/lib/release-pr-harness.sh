@@ -3,6 +3,7 @@
 # What the suites of tests/ci/release/ share: a stand-in for gh that answers from the files of one case and records each
 # call with the token that made it, and the helpers that run the release pass against it. Sourced, never run: a suite sets
 # HERE, sources this file and calls harness_init. A case is a folder of $WORK named after it, filled by setup and pull.
+# A case with the file refuse-events or refuse-rules in it makes the read of issue events or of the rules of a branch fail.
 
 harness_init() {
 	WORK="$(mktemp -d)"
@@ -44,6 +45,11 @@ case "$1 $2" in
 	echo 42
 	;;
 "api "*)
+	# A case can make one read fail, as GitHub does when it refuses it or does not answer.
+	case "$url" in
+	*/issues/*/events*) [ ! -e "$CASE/refuse-events" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; } ;;
+	*/rules/branches/*) [ ! -e "$CASE/refuse-rules" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; } ;;
+	esac
 	case "$url" in
 	*/issues/*/comments*) jq -r "$filter" "$CASE/comments.json" ;;
 	*/issues/*/events*) jq -r "$filter" "$CASE/events.json" ;;
