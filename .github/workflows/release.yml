@@ -572,11 +572,9 @@ jobs:
           "$py" -I -m pip install --quiet --require-hashes --only-binary=:all: -r "$GITHUB_WORKSPACE/.github/scripts/release/sign-requirements.txt"
           bash "$GITHUB_WORKSPACE/scripts/release/signed-set.sh" verify "$RUNNER_TEMP/signed" "$GITHUB_WORKSPACE/keyring/glyndor-release-ed25519.b64" "$GITHUB_WORKSPACE/keyring/glyndor-release-mldsa65.b64" "$REQUIRE_MLDSA" "$RUNNER_TEMP/verifyvenv"
       # The notes of the release, from the commits since the previous release, written before anything is attested or
-      # published: a failure here leaves no tag and no release. The script prints nothing unless it has read every commit.
+      # published: a failure here leaves no tag and no release. The script writes the file only when it has read every commit.
       - name: Write the release notes
-        run: |
-          bash scripts/release/release-notes.sh > "$RUNNER_TEMP/notes.md"
-          [ -s "$RUNNER_TEMP/notes.md" ] || { echo "::error::the notes of $TAG are empty; refusing to publish."; exit 1; }
+        run: bash scripts/release/release-notes.sh "$RUNNER_TEMP/notes.md"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           # Every file of the release, signatures included: the rpm channel verifies the attestation of each file it
@@ -660,8 +658,7 @@ jobs:
       # nowhere. The checkout has the history and the tags the script reads; the token of this job only reads.
       - name: Write the notes the release would carry
         run: |
-          bash scripts/release/release-notes.sh > "$RUNNER_TEMP/notes.md"
-          [ -s "$RUNNER_TEMP/notes.md" ] || { echo "::error::the notes of $TAG are empty."; exit 1; }
+          bash scripts/release/release-notes.sh "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
       - name: Show that no release was made
         env:

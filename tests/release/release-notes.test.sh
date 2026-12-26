@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Tests of scripts/release/release-notes.sh, which writes the notes of a release, and of the two steps of
+# Tests of scripts/release/release-notes.sh, which writes the notes of a release to a file, and of the two steps of
 # .github/workflows/release.yml that use them: the notes are written before the reference of the tag is created, and
 # gh release create takes them from that file. Each case makes a repository of its own in a temporary folder, with the
 # tags and the commits it needs, and runs the script there with only the variables of a release.
@@ -33,19 +33,40 @@ commit() {
 	git -C "$WORK/$1" commit -q --allow-empty -m "$2" && git -C "$WORK/$1" rev-parse HEAD
 }
 
-# notes <dir> <tag> <commit>: runs the script in <dir> with only the variables of a release of podman 6.2.1; sets rc,
-# and leaves the standard output in $WORK/out and the standard error in $WORK/err
+# notes <dir> <tag> <commit> [VAR=value...]: runs the script in <dir>, writing $WORK/out, with only the variables of a
+# release of podman 6.2.1 and the ones given after; sets rc, and leaves the standard error in $WORK/err
 notes() {
-	(cd "$1" && env -i PATH="$PATH" HOME="$WORK" LC_ALL=C.UTF-8 TAG="$2" SHA="$3" PODMAN=v6.2.1 NETAVARK=v2.1.0 AARDVARK=v2.1.0 \
-		bash "$SCRIPT" > "$WORK/out" 2> "$WORK/err")
+	local dir="$1" tag="$2" sha="$3"
+	shift 3
+	rm -f "$WORK/out"
+	(cd "$dir" && env -i PATH="$PATH" HOME="$WORK" LC_ALL=C.UTF-8 TAG="$tag" SHA="$sha" PODMAN=v6.2.1 NETAVARK=v2.1.0 AARDVARK=v2.1.0 \
+		"$@" bash "$SCRIPT" "$WORK/out" 2> "$WORK/err")
 	rc=$?
 }
 
-# count <text>: how many lines of the standard output contain <text>
+# count <text>: how many lines of the written file contain <text>
 count() { grep -F -c -- "$1" "$WORK/out" || true; }
 
-# size: the bytes of the standard output
-size() { wc -c < "$WORK/out" | tr -d ' '; }
+# size: the bytes of the written file, or none when there is no file
+size() { if [ -e "$WORK/out" ]; then wc -c < "$WORK/out" | tr -d ' '; else echo none; fi; }
+
+# err <text>: how many lines of the standard error are the error line <text>
+err() { grep -F -c -- "::error::$1" "$WORK/err" || true; }
+
+# A git that fails one call the script makes, chosen by FAKE_GIT, and is the real one for the rest.
+mkdir "$WORK/fake"
+{ printf '#!/bin/bash\nreal=%s\n' "$(command -v git)"; cat <<'FAKE'
+case "$FAKE_GIT" in
+	tags) [ "$*" != "tag --list v*" ] || exit 1 ;;
+	ancestor) case "$*" in *merge-base*) exit 128 ;; esac ;;
+	subjects) case "$*" in *--format=%s*) exit 1 ;; esac ;;
+	hashes) case "$*" in *--format=%h*) exit 1 ;; esac ;;
+	extra) case "$*" in *--format=%h*) "$real" "$@" || exit 1; echo 0000000; exit 0 ;; esac ;;
+esac
+exec "$real" "$@"
+FAKE
+} > "$WORK/fake/git"
+chmod +x "$WORK/fake/git"
 
 # --- the previous release is the highest tag that is an ancestor, compared as versions -------------------------------
 R="$WORK/previous"; repo previous
@@ -136,19 +157,61 @@ notes "$R" v6.2.1 "$head"
 check "a commit without a pull request has its short hash and no link" "1" \
 	"$(grep -c -E '^- Tidy the scripts \([0-9a-f]{7,}\)$' "$WORK/out")"
 
-# --- an invalid tag, a missing variable and a git failure end with 1, an error line and no notes ------------------------
+# --- an invalid tag, a missing variable and a git failure end with 1, an error line and no file -----------------------
 for bad in v6.2 'v6.2.0+r2; touch x'; do
 	notes "$R" "$bad" "$head"
-	check "the tag '$bad' is refused: 1, no notes, one error line" "1 0 1" "$rc $(size) $(grep -c '^::error::' "$WORK/err")"
+	check "the tag '$bad' is refused: 1, no file, one error line" "1 none 1" "$rc $(size) $(err 'the tag')"
 done
 
+rm -f "$WORK/out"
 (cd "$R" && env -i PATH="$PATH" HOME="$WORK" LC_ALL=C.UTF-8 TAG=v6.2.1 SHA="$head" NETAVARK=v2.1.0 AARDVARK=v2.1.0 \
-	bash "$SCRIPT" > "$WORK/out" 2> "$WORK/err")
+	bash "$SCRIPT" "$WORK/out" 2> "$WORK/err")
 rc=$?
-check "a missing variable is refused, the error line names it" "1 0 1" "$rc $(size) $(grep -c '^::error::PODMAN is not set' "$WORK/err")"
+check "a missing variable is refused, the error line names it" "1 none 1" "$rc $(size) $(err 'PODMAN is not set')"
+
+notes "$R" v6.2.1 "$head" PODMAN=
+check "a variable that is empty is refused, the error line names it" "1 none 1" "$rc $(size) $(err 'PODMAN is')"
+
+notes "$R" v6.2.1 "$head" SHA=abc
+check "a commit that is not a full id is refused, the error line says so" "1 none 1" "$rc $(size) $(err "the commit 'abc' is not a full commit id")"
+
+notes "$R" v6.2.1 "$head" PODMAN='v6.2.1;touch x'
+check "a version that is not a version is refused, the error line names it" "1 none 1" "$rc $(size) $(err "PODMAN is 'v6.2.1;touch x', not a version")"
+
+(cd "$R" && env -i PATH="$PATH" HOME="$WORK" LC_ALL=C.UTF-8 TAG=v6.2.1 SHA="$head" NETAVARK=v2.1.0 AARDVARK=v2.1.0 \
+	bash "$SCRIPT" > /dev/null 2> "$WORK/err")
+rc=$?
+check "without a file name it is a usage error: 2, and the usage line" "2 1" "$rc $(grep -c '^usage: TAG=' "$WORK/err")"
 
 notes "$R" v6.2.1 0123456789abcdef0123456789abcdef01234567
-check "a commit git cannot find is refused: 1, no notes, one error line" "1 0 1" "$rc $(size) $(grep -c '^::error::' "$WORK/err")"
+check "a commit git cannot find is refused: 1, no file, the error line says so" "1 none 1" "$rc $(size) $(err 'the commit 0123456789abcdef0123456789abcdef01234567 is not in this repository')"
+
+# --- the refusals of the git calls: each one fails with its own message, not with another one's ---------------------
+R="$WORK/sections"; head="$(git -C "$R" rev-parse HEAD)"
+notes "$R" v6.2.1 "$head" PATH="$WORK/fake:$PATH" FAKE_GIT=tags
+check "the tags cannot be listed: refused, no file" "1 none 1" "$rc $(size) $(err 'the tags cannot be listed')"
+notes "$R" v6.2.1 "$head" PATH="$WORK/fake:$PATH" FAKE_GIT=ancestor
+check "a tag cannot be compared with the commit: refused, no file" "1 none 1" "$rc $(size) $(err 'v6.2.0 cannot be compared with')"
+notes "$R" v6.2.1 "$head" PATH="$WORK/fake:$PATH" FAKE_GIT=subjects
+check "the subjects cannot be read: refused, no file" "1 none 1" "$rc $(size) $(err 'the commits from v6.2.0 to')"
+notes "$R" v6.2.1 "$head" PATH="$WORK/fake:$PATH" FAKE_GIT=hashes
+check "the hashes cannot be read: refused, no file, and not the mismatch" "1 none 1 0" "$rc $(size) $(err 'the commits from v6.2.0 to') $(err 'the subjects and the hashes')"
+notes "$R" v6.2.1 "$head" PATH="$WORK/fake:$PATH" FAKE_GIT=extra
+check "the subjects and the hashes do not agree in number: refused, no file" "1 none 1" "$rc $(size) $(err 'the subjects and the hashes of v6.2.0')"
+
+# --- a tag that is not a version is not a previous release -----------------------------------------------------------
+R="$WORK/nonversion"; repo nonversion
+commit nonversion "chore: start" > /dev/null; git -C "$R" tag v6.2.0
+commit nonversion "chore: candidate" > /dev/null; git -C "$R" tag v6.2.1-rc1
+commit nonversion "fix: last one (#2)" > /dev/null
+notes "$R" v6.2.1 "$(git -C "$R" rev-parse HEAD)"
+check "a tag that is not a version is left out of the previous releases" "0 1" "$rc $(count 'compare/v6.2.0...v6.2.1)')"
+
+# --- a run that fails leaves no file of an earlier run ---------------------------------------------------------------
+R="$WORK/sections"; head="$(git -C "$R" rev-parse HEAD)"
+notes "$R" v6.2.1 "$head"
+notes "$R" v6.2.1 0123456789abcdef0123456789abcdef01234567
+check "a run that fails leaves no file of an earlier run" "none" "$(size)"
 
 # --- release.yml: the notes are written before the reference is created, and gh release create reads that file -----
 problems="$(python3 - "$HERE/.github/workflows/release.yml" <<'PY' 2>&1 || echo "the workflow could not be read"
@@ -172,7 +235,7 @@ else:
         problems.append("the notes are not written before the reference is created")
     if "--notes-file" not in runs[create] or re.search(r"--notes(?!-file)", runs[create]):
         problems.append("gh release create does not take --notes-file")
-    written = re.search(r'> "([^"]+)"', runs[notes])
+    written = re.search(r'release-notes\.sh "([^"]+)"', runs[notes])
     given = re.search(r'--notes-file "([^"]+)"', runs[create])
     if not written or not given or written.group(1) != given.group(1):
         problems.append("the file the notes are written to is not the one gh release create reads")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The notes of a release, printed on standard output in the shape of the organisation's release-notes standard: an
+# The notes of a release, written to a file in the shape of the organisation's release-notes standard: an
 # opening paragraph on the release, the sections a user of the product notices (breaking changes, new, fixed,
 # packaging), and a folded list of every change of the release, each with its pull request. The notes are published as
 # they are, so every commit subject is text: nothing of it is evaluated or expanded, and what could make HTML, a link or
@@ -15,11 +15,12 @@
 # The previous release is the highest vX.Y.Z or vX.Y.Z+rN tag that is an ancestor of SHA and is not TAG, compared as
 # versions: revision 10 comes after revision 9. With none, the notes are the opening paragraph alone.
 #
-# Nothing is printed unless every step has worked. A missing or invalid variable, a git command that fails, or a commit
-# that cannot be read ends with 1 and an ::error:: line on standard error, and nothing on standard output.
+# The file is written only when every step has worked: the notes go to a temporary file beside it, which is renamed
+# over it at the end. A missing or invalid variable, a git command that fails, or a commit that cannot be read ends with
+# 1 and an ::error:: line on standard error, and leaves no file behind: a file of an earlier run is removed first.
 #
-# Usage: TAG=... SHA=... PODMAN=... NETAVARK=... AARDVARK=... scripts/release/release-notes.sh
-# Exit 0 when the notes are printed, 1 when they are not, 2 for a usage error.
+# Usage: TAG=... SHA=... PODMAN=... NETAVARK=... AARDVARK=... scripts/release/release-notes.sh <file>
+# Exit 0 when the file is written, 1 when it is not, 2 for a usage error.
 
 set -euo pipefail
 export LC_ALL=C.UTF-8
@@ -33,7 +34,9 @@ repo="https://github.com/Glyndor/podman"
 
 fail() { echo "::error::$*" >&2; exit 1; }
 
-[ "$#" -eq 0 ] || { echo "usage: TAG=... SHA=... PODMAN=... NETAVARK=... AARDVARK=... release-notes.sh" >&2; exit 2; }
+[ "$#" -eq 1 ] || { echo "usage: TAG=... SHA=... PODMAN=... NETAVARK=... AARDVARK=... release-notes.sh <file>" >&2; exit 2; }
+out_file="$1"
+rm -f -- "$out_file"
 for name in TAG SHA PODMAN NETAVARK AARDVARK; do
 	[ -n "${!name+set}" ] || fail "$name is not set: no notes are written"
 done
@@ -179,4 +182,8 @@ if [ -n "$previous" ]; then
 	out+="[Compare $previous with $TAG]($repo/compare/$(enc "$previous")...$(enc "$TAG"))"$'\n\n'"</details>"$'\n'
 fi
 
-printf '%s' "$out"
+tmp="$out_file.$$.tmp"
+trap 'rm -f -- "$tmp"' EXIT
+printf '%s' "$out" > "$tmp"
+[ -s "$tmp" ] || fail "the notes are empty: no notes are written"
+mv -f -- "$tmp" "$out_file"
