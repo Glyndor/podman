@@ -32,8 +32,9 @@ import sys
 path, what = sys.argv[1:3]
 s = open(path).read()
 checkout = "        with: { persist-credentials: false }\n"
+deep = "        with: { persist-credentials: false, fetch-depth: 0 }\n"
 check = "      - name: Check the checkout is the commit the plan resolved\n"
-assert s.count(checkout) == 2 and s.count(check) == 2
+assert s.count(checkout) == 1 and s.count(deep) == 2 and s.count(check) == 2
 if what == "ref":
     s = s.replace(checkout, '        with: { ref: "${{ needs.plan.outputs.sha }}", persist-credentials: false }\n', 1)
 else:

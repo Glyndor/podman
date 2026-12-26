@@ -269,8 +269,7 @@ sabotage release.yml "    permissions:
     # Ceiling, not measured: a download of two packages and their verification." "$BAD" >/dev/null 2>&1
 check "a rehearsal that can write is named" "rehearsal holds more than contents: read" "$(violations rehearsal "$BAD")"
 sabotage release.yml "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed
@@ -281,6 +280,7 @@ sabotage release.yml "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410
         with:
           ref: \${{ needs.plan.outputs.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed
