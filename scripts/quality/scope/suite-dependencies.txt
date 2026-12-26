@@ -76,6 +76,7 @@ tests/release/check-upload.test.sh -
 tests/release/dry-run-keys.test.sh -
 tests/release/release-signing-hybrid.test.sh -
 tests/release/release-signing-mldsa.test.sh mldsa-wheel
+tests/release/release-notes.test.sh -
 tests/release/release-signing.test.sh -
 tests/release/rpm/collect.test.sh -
 tests/release/rpm/legs.test.sh -

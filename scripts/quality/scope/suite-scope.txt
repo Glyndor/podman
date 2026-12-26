@@ -303,6 +303,9 @@ tests/release/rpm/stage-built.test.sh
 	scripts/build/**
 	.github/scripts/release/**
 
+tests/release/release-notes.test.sh
+	scripts/release/**
+	.github/workflows/release.yml
 tests/release/release-signing.test.sh
 	.github/scripts/**
 

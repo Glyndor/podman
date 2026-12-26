@@ -554,7 +554,7 @@ jobs:
       # step refuses a checkout at any other commit. A ref that came from an output made CodeQL read this job's code as
       # untrusted once a later step uploads an artifact (actions/cache-poisoning/poisonable-step).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - name: Check the checkout is the commit the plan resolved
         run: '[ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::the checkout is not at $SHA, the commit the plan resolved; refusing."; exit 1; }'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -571,6 +571,10 @@ jobs:
           py="$RUNNER_TEMP/verifyvenv/bin/python"
           "$py" -I -m pip install --quiet --require-hashes --only-binary=:all: -r "$GITHUB_WORKSPACE/.github/scripts/release/sign-requirements.txt"
           bash "$GITHUB_WORKSPACE/scripts/release/signed-set.sh" verify "$RUNNER_TEMP/signed" "$GITHUB_WORKSPACE/keyring/glyndor-release-ed25519.b64" "$GITHUB_WORKSPACE/keyring/glyndor-release-mldsa65.b64" "$REQUIRE_MLDSA" "$RUNNER_TEMP/verifyvenv"
+      # The notes of the release, from the commits since the previous release, written before anything is attested or
+      # published: a failure here leaves no tag and no release. The script writes the file only when it has read every commit.
+      - name: Write the release notes
+        run: bash scripts/release/release-notes.sh "$RUNNER_TEMP/notes.md"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           # Every file of the release, signatures included: the rpm channel verifies the attestation of each file it
@@ -601,7 +605,7 @@ jobs:
           gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SHA" > /dev/null \
             || { echo "::error::the tag $TAG could not be created on $SHA: it exists already, or the API refused; refusing to publish."; exit 1; }
           gh release create "$TAG" --verify-tag --title "Podman ${TAG#v}" \
-            --notes "Podman $PODMAN with netavark $NETAVARK and aardvark-dns $AARDVARK, each built from its upstream tag, as .deb packages (built on Debian 13) and as rpm packages (built on each distribution). The tag signatures were verified against the keys in containers/release-keys, and each package was installed and run before signing." \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             "${assets[@]}"
 
   # The end of a rehearsal, in the place of publish: it checks the signed set and every signature the
@@ -619,14 +623,17 @@ jobs:
     timeout-minutes: 15
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      PODMAN: ${{ needs.plan.outputs.podman }}
+      NETAVARK: ${{ needs.plan.outputs.netavark }}
+      AARDVARK: ${{ needs.plan.outputs.aardvark }}
       REQUIRE_MLDSA: ${{ needs.sign.outputs.require_mldsa }}
     steps:
       # The commit of the event itself, not one a job computed: this job only needs the scripts of the
       # repository, the plan has already checked that its commit is the event's, and what it checks is
       # handed to it by artifact. Nothing here resolves a ref that an output named.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed
@@ -647,6 +654,12 @@ jobs:
           anchor="$GITHUB_WORKSPACE/keyring/glyndor-release-mldsa65.b64"
           if [ -f "$RUNNER_TEMP/dry-public/mldsa65.b64" ]; then anchor="$RUNNER_TEMP/dry-public/mldsa65.b64"; fi
           bash "$GITHUB_WORKSPACE/scripts/release/signed-set.sh" verify "$RUNNER_TEMP/signed" "$RUNNER_TEMP/dry-public/ed25519.b64" "$anchor" "$REQUIRE_MLDSA" "$RUNNER_TEMP/verifyvenv"
+      # The notes the publish job would write, from the same script and the commit of the event, printed here and published
+      # nowhere. The checkout has the history and the tags the script reads; the token of this job only reads.
+      - name: Write the notes the release would carry
+        run: |
+          bash scripts/release/release-notes.sh "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
       - name: Show that no release was made
         env:
           GH_TOKEN: ${{ github.token }}

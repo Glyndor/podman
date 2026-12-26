@@ -31,3 +31,5 @@ scripts/release/signed-set.sh	files="$(signed_files)" || return 1	its mutation i
 scripts/release/signed-set.sh	listed="$(signed_files)" || exit 1	its mutation is equivalent: with the list empty verify asks for the signature of an empty name, which verify-sig.py refuses
 scripts/release/signed-set.sh	want_ids="$(ids_line)" || exit 1	unreachable: the list of signed files, read above from the same table, fails first
 scripts/release/signed-set.sh	sums="$(sums_of "$dir")" || exit 1	unreachable: a file sums_of cannot hash is one whose signature the loop above refused
+scripts/release/release-notes.sh	[ -s "$tmp" ] || fail "the notes are empty: no notes are written"	unreachable: $out always starts with the opening paragraph, which is never empty, so the printf above cannot leave $tmp empty
+scripts/release/release-notes.sh	[[ "$1" =~ $vre ]] || return 1	its mutation is equivalent: with the return gone, the arithmetic of the next line fails on the empty captures of the match, the function prints nothing and exits 1, and the caller skips the tag exactly as it does with the return

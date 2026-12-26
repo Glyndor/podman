@@ -54,7 +54,7 @@ GH
 			PODMAN=v6.2.0 NETAVARK=v2.1.0 AARDVARK=v2.1.3 RECIPE=r1 REQUIRE_MLDSA="$1" \
 			GITHUB_WORKSPACE="$HERE" GH_TOKEN=a-token GH_REPO=owner/repo
 	}
-	assets() { grep "^release create v6.2.0+r2 --verify-tag " "$R/calls" | sed 's/.*before signing\. //; s#'"$R"'/rt/##'; }
+	assets() { grep "^release create v6.2.0+r2 --verify-tag " "$R/calls" | sed 's/.*--notes-file [^ ]* //; s#'"$R"'/rt/##'; }
 	# Written out from the names: each signed file and its signature, and the second one when it is required.
 	base="$(while IFS= read -r n; do printf '%s %s.sig ' "$n" "$n"; done <<< "$NAMES" | sed 's/ $//')"
 	mldsa="$(while IFS= read -r n; do printf '%s %s.sig %s.mldsa65.sig ' "$n" "$n" "$n"; done <<< "$NAMES" | sed 's/ $//')"
