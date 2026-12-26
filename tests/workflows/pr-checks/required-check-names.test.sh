@@ -45,7 +45,7 @@ EVENTS="build-check.yml	pull_request
 commit-hygiene.yml	pull_request
 deprecations.yml	pull_request
 dco.yml	pull_request
-dependabot-merge.yml	workflow_dispatch
+dependabot-merge.yml	schedule workflow_dispatch
 keyring-watch.yml	schedule workflow_dispatch
 line-limit.yml	pull_request
 main-guard.yml	pull_request
