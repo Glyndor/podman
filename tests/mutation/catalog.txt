@@ -515,7 +515,7 @@ merge-heal-said	scripts/ci/dependabot/merge.sh	report "the merge ${merge_commit:
 merge-dependabot	scripts/ci/dependabot/merge.sh	. == "app/dependabot" or . == "dependabot[bot]";	. == "app/dependabot";	tests/ci/dependabot/merge.test.sh
 merge-recovery-name	scripts/ci/dependabot/merge.sh	and (.user.login | dependabot)) | .number]	and .user.login == "dependabot[bot]") | .number]	tests/ci/dependabot/merge.test.sh
 first-seen-usage	scripts/ci/dependabot/first-seen.sh	[ "$#" -eq 3 ] || {	[ "$#" -eq 9 ] || {	tests/ci/dependabot/first-seen.test.sh
-merge-first-step-develop-only	.github/workflows/dependabot-merge.yml	[ "$GITHUB_REF" = refs/heads/develop ] || {	true || {	tests/ci/dependabot/merge.test.sh
+merge-first-step-develop-only	.github/workflows/dependabot-merge.yml	[ "$GITHUB_REF" = refs/heads/develop ] ||	true ||	tests/ci/dependabot/merge.test.sh
 merge-leaves-with-its-verdict	scripts/ci/dependabot/merge.sh	exit "$rc"	exit 0	tests/ci/dependabot/merge.test.sh
 release-notes-usage-needs-a-file	scripts/release/release-notes.sh	[ "$#" -eq 1 ] || { echo "usage: TAG=... SHA=... PODMAN=... NETAVARK=... AARDVARK=... release-notes.sh <file>" >&2; exit 2; }	[ "$#" -eq 1 ] || true	tests/release/release-notes.test.sh
 release-notes-variable-is-set	scripts/release/release-notes.sh	[ -n "${!name+set}" ] || fail "$name is not set: no notes are written"	[ -n "${!name+set}" ] || true	tests/release/release-notes.test.sh

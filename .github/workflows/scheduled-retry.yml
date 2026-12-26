@@ -8,6 +8,7 @@ name: Retry scheduled runs
 on:
   workflow_run:
     workflows:
+      - "Dependabot merge"
       - "keyring watch"
       - "mutation"
       - "Release pull request"
@@ -58,6 +59,7 @@ jobs:
           REPO: ${{ github.repository }}
           LABELS: "type:bug,prio:P1,area:ci"
           WATCHED: >-
+            dependabot-merge.yml:rerun
             keyring-watch.yml:rerun
             mutation.yml:rerun
             release-pr.yml:rerun
