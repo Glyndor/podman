@@ -70,6 +70,8 @@ row = [l for l in open(guide).read().split("\n") if l.startswith("| `release.yml
 if len(row) != 1:
     sys.exit(f"{len(row)} rows for release.yml in {guide}")
 for p in paths:
+    if p.startswith("!"):
+        continue  # a negation starts no run: the rows name the paths that do
     name = re.sub(r"/\*\*$", "", p)
     if p.startswith(".github/"):
         name = name.rsplit("/", 1)[-1]

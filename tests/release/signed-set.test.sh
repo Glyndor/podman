@@ -35,7 +35,7 @@ mkdir "$set_dir"
 out="$(bash "$SCRIPT" components "$set_dir/components.txt" 2>&1)"; rc=$?
 check "the record is written" 0 "$rc"
 ids="$(bash "$HERE/scripts/package/distros.sh" ids rpm | paste -sd' ')"
-recipe="$(bash "$HERE/scripts/build/recipe-id.sh" "$HERE/scripts/package")"
+recipe="$(bash "$HERE/scripts/release/recipe-package.sh")"
 check "with the release first, the four components the plan compares, the distributions and the recipe of their packages" \
 	"release v6.2.0+r3|podman v6.2.0|netavark v2.1.0|aardvark-dns v2.1.3|recipe f62986483d32|ids $ids|recipe-package $recipe" "$(paste -sd'|' "$set_dir/components.txt")"
 check "and the recipe of the packages is a digest" 1 "$(grep -c -x -E 'recipe-package [0-9a-f]{12}' "$set_dir/components.txt")"
@@ -46,7 +46,7 @@ check "a table that cannot be read writes no record, and says so" "1 absent 1" \
 mkdir -p "$WORK/copy/scripts"
 cp -R "$HERE/scripts/release" "$WORK/copy/scripts/release"
 cp -R "$HERE/scripts/package" "$WORK/copy/scripts/package"
-mkdir "$WORK/copy/scripts/build"; printf 'exit 1\n' > "$WORK/copy/scripts/build/recipe-id.sh"
+printf 'exit 1\n' > "$WORK/copy/scripts/release/recipe-package.sh"
 out="$(bash "$WORK/copy/scripts/release/signed-set.sh" components "$WORK/rec" 2>&1)"; rc=$?
 check "a recipe of the packages that cannot be read writes no record" "1 absent 1" \
 	"$rc $([ -e "$WORK/rec" ] && echo present || echo absent) $(says 'the recipe of scripts/package cannot be read')"

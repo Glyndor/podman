@@ -7,6 +7,9 @@
 #   released  the components of the newest release of this repository (may be empty);
 #             lines for anything that is not a component in <fresh> are ignored
 #   tags      release tags this repository already has, one per line (may be empty)
+#   assets    optional: the asset names of the newest release. A release without a .rpm or
+#             without a .pkg.tar.zst predates a package family this tree builds, so it is
+#             built once more under the next revision, as a changed component is
 #
 # Prints "build=false", or "build=true" and "tag=<tag>". The tag is v<podman
 # version> the first time a Podman version is packaged, and v<version>+r<N> when
@@ -14,11 +17,11 @@
 # "+" keeps it part of the upstream version for the apt binding, and dpkg sorts
 # 6.2.0+r2 after 6.2.0 and before 6.2.1.
 #
-# Usage: plan-release.sh <fresh> <released> <tags>
+# Usage: plan-release.sh <fresh> <released> <tags> [assets]
 
 set -euo pipefail
 
-fresh="${1:?fresh}"; released="${2:?released}"; tags="${3:?tags}"
+fresh="${1:?fresh}"; released="${2:?released}"; tags="${3:?tags}"; assets="${4:-}"
 
 # Tags with nothing released means the components of the newest release could
 # not be read, not that nothing was ever released. Building on that guess is what
@@ -41,7 +44,16 @@ podman="$(awk '$1 == "podman" {print $2}' "$fresh")"
 # another +rN, forever. A component of <fresh> that the release does not list still
 # differs, so a missing line is never read as a present one.
 known() { awk 'NR == FNR {want[$1] = 1; next} $1 in want' "$fresh" "$1"; }
-sort "$fresh" | cmp -s - <(known "$released" | sort) && { echo "build=false"; exit 0; }
+# The packages of each family this tree builds, and whether the newest release has them.
+# Without an asset list only the components are compared.
+missing_family=false
+if [ -n "$assets" ]; then
+	grep -q '\.rpm$' "$assets" || missing_family=true
+	grep -q '\.pkg\.tar\.zst$' "$assets" || missing_family=true
+fi
+if [ "$missing_family" = false ] && sort "$fresh" | cmp -s - <(known "$released" | sort); then
+	echo "build=false"; exit 0
+fi
 
 # The next revision is one past the highest the repository already has for this
 # Podman version, not a count of its tags: a count lands on a name that exists as

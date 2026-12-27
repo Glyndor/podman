@@ -21,26 +21,30 @@ done
 # How the package is built counts as a component: upstream tags cannot
 # see a packaging fix, so without this one never produces a release.
 echo "recipe $(bash scripts/build/recipe-id.sh)" >> "$w/fresh"
+# The same goes for the packages: a change to how they are made (not to their tests) is a
+# component too, and the record of a release carries the same id (signed-set.sh).
+package_id="$(bash scripts/release/recipe-package.sh)" || { echo "the recipe of scripts/package cannot be read" >&2; exit 1; }
+echo "recipe-package $package_id" >> "$w/fresh"
 # Every tag the repository has, from git rather than from the release
 # list: a tag can exist without a release, and a window of the newest
 # releases would one day miss the revision the planner has to step past.
 git ls-remote --tags "https://github.com/$GH_REPO.git" \
   | sed 's#.*refs/tags/##; s#\^{}$##' | sort -u > "$w/tags"
 latest="$(bash scripts/upstream/read-released.sh "$w/released")"
-bash scripts/upstream/plan-release.sh "$w/fresh" "$w/released" "$w/tags" > "$w/plan"
+# The assets of the newest release: plan-release asks whether it carries the files of every
+# family this tree builds, so a release that predates a family is built once more. A list
+# that cannot be read stops the run, the same as the release it is read from.
+bash scripts/upstream/read-released.sh --assets "$latest" "$w/assets"
+bash scripts/upstream/plan-release.sh "$w/fresh" "$w/released" "$w/tags" "$w/assets" > "$w/plan"
 # A rehearsal builds whether or not something is new, under a version that no release has
 # or will have: it is never published, and a name that cannot be a revision keeps it apart.
 [ "${DRY_RUN:-}" != true ] || grep -q -x build=true "$w/plan" || printf 'build=true\ntag=%s+r999\n' "$(awk '$1 == "podman" {print $2}' "$w/fresh")" > "$w/plan"
 cat "$w/plan" >> "$GITHUB_OUTPUT"
 echo "dry_run=${DRY_RUN:-false}" >> "$GITHUB_OUTPUT"
 # Whether the newest release carries the second signature, which the signing
-# step reads as an alarm (see there). Asked only when this run builds: most
-# runs build nothing, and an asset list that could not be read would turn
-# each of them red and open an issue over an answer nobody uses. When it
-# builds, a list that cannot be read stops the run. It is the release read
-# above, so it is not looked up nor its components.txt downloaded again.
+# step reads as an alarm (see there). Written only when this run builds, from
+# the list read above.
 if [ "$(sed -n 's/^build=//p' "$GITHUB_OUTPUT")" = true ]; then
-  bash scripts/upstream/read-released.sh --assets "$latest" "$w/assets"
   previous_mldsa=false
   if grep -q '\.mldsa65\.sig$' "$w/assets"; then previous_mldsa=true; fi
   echo "previous_mldsa=$previous_mldsa" >> "$GITHUB_OUTPUT"
