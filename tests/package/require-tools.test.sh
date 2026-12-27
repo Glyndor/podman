@@ -44,7 +44,8 @@ for family in "fedora | el | amzn" suse; do
 	done
 done
 # The image of every distribution installs the packages that carry the programs of the proof.
-installs() { grep -E '^RUN ' "$1" | grep -q -E "$2"; }
+# A RUN may continue on the lines that end in a backslash: the instruction is joined before it is matched.
+installs() { awk '/\\$/ { sub(/\\$/, ""); buf = buf $0; next } { print buf $0; buf = "" }' "$1" | grep -E '^RUN ' | grep -q -E "$2"; }
 for dockerfile in "$HERE"/scripts/package/images/*/Dockerfile; do
 	id="$(basename "$(dirname "$dockerfile")")"
 	got=0

@@ -6,8 +6,10 @@
 # packages are, in the job that holds them, and read only after its signature verifies (scripts/upstream/read-released.sh).
 # Its first line names the release it belongs to, so a signed record cannot be put on another release.
 #
-# What a release signs is the two .deb, every rpm of scripts/release/rpm/names.sh, components.txt and SHA256SUMS: `list`
-# is the one place that says it, and the job that signs, the check of the set and the release read it from here.
+# What a release signs is the two .deb, every rpm of scripts/release/rpm/names.sh, the two Arch packages of
+# scripts/release/pacman/names.sh, components.txt and SHA256SUMS: `list` is the one place that says it, and the job that
+# signs, the check of the set and the release read it from here. The Arch packages get an Ed25519 signature and the
+# attestation, never a second (ML-DSA-65) signature: the pacman channel has no such key and refuses a release that has one.
 #
 #   components <out>                                  writes the record from TAG, PODMAN, NETAVARK, AARDVARK and RECIPE,
 #                                                     with the rpm distributions of the release (the line `ids`) and the
@@ -16,10 +18,12 @@
 #                                                     all of which have to be in <dir>
 #   list                                              the files that are signed, one per line
 #   assets <true|false>                               the names a release attaches: every file of the list with its
-#                                                     signature, and the second one when the flag is true
+#                                                     signature, and the second one when the flag is true (never for
+#                                                     an Arch package)
 #   verify <dir> <ed25519> <mldsa-keys> <true|false> <venv>
 #                                                     verifies every file of the list in <dir> against the keys given, the
-#                                                     second signature when the flag is true, that the record is of TAG and
+#                                                     second signature when the flag is true (an Arch package is checked
+#                                                     with the Ed25519 signature only, and refused with a second one), that the record is of TAG and
 #                                                     names its distributions, and that SHA256SUMS is the one of the files.
 #                                                     <venv> is the environment that has the signing library; its
 #                                                     interpreter is started isolated.
@@ -38,10 +42,14 @@ here="$(cd "$(dirname "$0")/../.." && pwd)"
 
 # signed_files: everything that is signed, in the order it is listed, SHA256SUMS last. Printed only when it is whole.
 signed_files() {
-	local rpms
+	local rpms pacman
 	rpms="$(bash "$here/scripts/release/rpm/names.sh" release "$version")" || { echo "the rpm packages of $tag cannot be named" >&2; return 1; }
-	printf 'podman_%s_amd64.deb\npodman_%s_arm64.deb\n%s\ncomponents.txt\nSHA256SUMS\n' "$version" "$version" "$rpms"
+	pacman="$(bash "$here/scripts/release/pacman/names.sh" release "$version")" || { echo "the Arch packages of $tag cannot be named" >&2; return 1; }
+	printf 'podman_%s_amd64.deb\npodman_%s_arm64.deb\n%s\n%s\ncomponents.txt\nSHA256SUMS\n' "$version" "$version" "$rpms" "$pacman"
 }
+
+# is_pacman <name>: true for an Arch package, which never carries a second (ML-DSA-65) signature
+is_pacman() { [[ "$1" == *.pkg.tar.zst ]]; }
 
 # ids_line: the line of the record that names the rpm distributions of the release
 ids_line() {
@@ -87,7 +95,9 @@ case "${1:-}" in
 		files="$(signed_files)" || exit 1
 		while IFS= read -r name; do
 			printf '%s\n%s.sig\n' "$name" "$name"
-			if [ "$2" = true ]; then printf '%s.mldsa65.sig\n' "$name"; fi
+			# An Arch package gets no ML-DSA-65 signature: the pacman channel has no such key today and refuses
+			# a release that carries a .mldsa65.sig next to a package (scripts/admit/admit.py, product-contract.md).
+			if [ "$2" = true ] && ! is_pacman "$name"; then printf '%s.mldsa65.sig\n' "$name"; fi
 		done <<< "$files" ;;
 	verify)
 		[ "$#" -eq 6 ] || usage
@@ -99,9 +109,15 @@ case "${1:-}" in
 		listed="$(signed_files)" || exit 1
 		while IFS= read -r name; do
 			file="$dir/$name"
+			if is_pacman "$name"; then
+				[ ! -e "$file.mldsa65.sig" ] || { echo "the second signature of $name is not expected: an Arch package has the Ed25519 signature only" >&2; exit 1; }
+				"$py" -I "$here/.github/scripts/release/verify-sig.py" "$file" "$file.sig" "$ed25519" < /dev/null \
+					|| { echo "the Ed25519 signature of the Arch package ${file##*/} does not verify" >&2; exit 1; }
+				continue
+			fi
 			"$py" -I "$here/.github/scripts/release/verify-sig.py" "$file" "$file.sig" "$ed25519" \
 				--mldsa-sig "$file.mldsa65.sig" --mldsa-keys "$mldsa" "${required[@]}" < /dev/null \
-				|| { echo "the signature of ${file##*/} does not verify" >&2; exit 1; }
+				|| { echo "the Ed25519 and ML-DSA-65 signatures of ${file##*/} do not verify" >&2; exit 1; }
 		done <<< "$listed"
 		if [ "$(grep -c "^release " "$dir/components.txt")" != 1 ] || ! grep -qxF "release $tag" "$dir/components.txt"; then
 			echo "components.txt does not name the release $tag, once" >&2

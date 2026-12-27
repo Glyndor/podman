@@ -45,6 +45,9 @@ tests/package/distros.test.sh -
 tests/package/image-tags.test.sh -
 tests/package/package-version.test.sh -
 tests/package/require-tools.test.sh -
+tests/package/pacman/build-pacman.test.sh -
+tests/package/pacman/image-digest.test.sh -
+tests/package/pacman/run-build.test.sh -
 tests/package/rpm/build-extras.test.sh -
 tests/package/rpm/build-rpm.test.sh -
 tests/package/rpm/check-replacement.test.sh -
@@ -54,6 +57,7 @@ tests/package/rpm/make-repo.test.sh -
 tests/package/rpm/run-build.test.sh -
 tests/package/rpm/spec-scriptlets.test.sh -
 tests/package/verify/engine-files.test.sh -
+tests/package/verify/pacman-test.test.sh -
 tests/package/verify/prepare-runner.test.sh -
 tests/package/verify/rpm-test.test.sh -
 tests/package/verify/runtime-checks.test.sh -
@@ -78,6 +82,9 @@ tests/release/release-signing-hybrid.test.sh -
 tests/release/release-signing-mldsa.test.sh mldsa-wheel
 tests/release/release-notes.test.sh -
 tests/release/release-signing.test.sh -
+tests/release/pacman/digest.test.sh -
+tests/release/pacman/names.test.sh -
+tests/release/plan-step.test.sh -
 tests/release/rpm/collect.test.sh -
 tests/release/rpm/legs.test.sh -
 tests/release/rpm/names.test.sh -
@@ -110,6 +117,7 @@ tests/workflows/build/package-verifies-upstream-tags.test.sh -
 tests/workflows/build/reusable-build-hash.test.sh -
 tests/workflows/build/reusable-build-rootless-steps.test.sh -
 tests/workflows/build/reusable-build-upload-gate.test.sh -
+tests/workflows/build/reusable-pacman-wiring.test.sh -
 tests/workflows/build/reusable-rpm-wiring.test.sh -
 tests/workflows/dependabot/dependabot-config.test.sh -
 tests/workflows/keyring/keyring-watch-alarm.test.sh -

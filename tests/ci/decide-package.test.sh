@@ -65,5 +65,53 @@ check "a quoted path" true "$(decide 'README.md\n"docs/caf\\303\\251.md"\n')"
 out="$(bash "$SCRIPT" < /dev/null)"; check "stdin closed" true "$out"
 out="$(bash "$SCRIPT" < "$HERE/tests/ci" 2>/dev/null)"; check "unreadable stdin" true "$out"
 
+decide_pacman() { printf '%b' "$1" | bash "$SCRIPT" pacman; }
+
+for p in \
+	scripts/package/pacman/run-build.sh \
+	scripts/package/images/arch/Dockerfile \
+	scripts/package/build-payload.sh \
+	scripts/package/verify/pacman-test.sh \
+	scripts/upstream/verify-tag.sh \
+	keyring/podman/containers.gpg \
+	scripts/release/pacman/names.sh \
+	scripts/release/check-upload.sh \
+	.github/workflows/reusable-pacman.yml \
+	.github/workflows/package-check.yml \
+	.github/workflows/release.yml \
+	scripts/ci/decide-package.sh; do
+	check "pacman builds for $p" true "$(decide_pacman "$p\n")"
+done
+
+for p in \
+	scripts/package/rpm/podman.spec \
+	scripts/package/images/fc45/Dockerfile \
+	scripts/package/distros.txt \
+	scripts/release/rpm/names.sh \
+	scripts/verify/package-state.sh \
+	.github/workflows/reusable-rpm.yml \
+	.github/workflows/reusable-build.yml \
+	scripts/build/build-deb.sh \
+	README.md; do
+	check "pacman does not build for $p" false "$(decide_pacman "$p\n")"
+done
+
+for p in \
+	scripts/package/pacman/run-build.sh \
+	scripts/package/images/arch/Dockerfile \
+	scripts/package/verify/pacman-test.sh; do
+	check "rpm does not build for the Arch-only $p" false "$(decide "$p\n")"
+done
+check "rpm: Arch-only paths with the shared payload build" true "$(decide 'scripts/package/pacman/run-build.sh\nscripts/package/build-payload.sh\n')"
+check "rpm: Arch-only paths with an rpm path build" true "$(decide 'scripts/package/pacman/run-build.sh\nscripts/package/rpm/podman.spec\n')"
+check "rpm: the pins build with the Arch paths" true "$(decide 'scripts/package/pacman/run-build.sh\nscripts/upstream/verify-tag.sh\n')"
+check "rpm does not build for scripts/release/pacman/names.sh" false "$(decide 'scripts/release/pacman/names.sh\n')"
+
+check "pacman: one matching path among others" true "$(decide_pacman 'README.md\nscripts/package/pacman/run-build.sh\n')"
+check "pacman: empty input" true "$(decide_pacman '')"
+check "pacman: a quoted path" true "$(decide_pacman '"docs/caf\\303\\251.md"\n')"
+check "unknown mode builds" true "$(printf 'README.md\n' | bash "$SCRIPT" deb)"
+check "default mode is rpm" true "$(printf 'scripts/package/distros.txt\n' | bash "$SCRIPT")"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

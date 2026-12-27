@@ -136,6 +136,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install bsdtar for the pacman packer suite
+        run: |
+          set -euo pipefail
+          # The pacman packer suites need the bsdtar and zstd that tests.yml installs
+          # for them; without them the suites fail on the unmutated tree and the
+          # entries that name them are excluded, which the sweep reports as not run.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libarchive-tools zstd
+          bsdtar --version
+          zstd --version
       - name: Every mutation is killed by a suite
         env:
           IDS: ${{ needs.decide.outputs.ids }}

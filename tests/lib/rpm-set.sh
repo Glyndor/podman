@@ -25,6 +25,19 @@ fake_rpms() {
 	while IFS= read -r name; do fake_rpm "$1/$name"; done <<< "$(rpm_names "$2")"
 }
 
+# pacman_names <version>: the Arch packages the release of that version carries
+pacman_names() { bash "$HERE/scripts/release/pacman/names.sh" release "$1"; }
+
+# fake_pacman <path> [text]: a file that starts as a zstd-compressed package does, as a .pkg.tar.zst does
+fake_pacman() { printf '\050\265\057\375%s\n' "${2:-${1##*/}}" > "$1"; }
+
+# fake_pacmans <dir> <version>: every Arch package of the release of that version, in <dir>
+fake_pacmans() {
+	local name
+	mkdir -p "$1"
+	while IFS= read -r name; do fake_pacman "$1/$name"; done <<< "$(pacman_names "$2")"
+}
+
 # signed_names <version>: every file the release of that version signs, in the order of scripts/release/signed-set.sh
 signed_names() { TAG="v$1" bash "$HERE/scripts/release/signed-set.sh" list; }
 
@@ -41,4 +54,5 @@ sign_stage() {
 	: > "$2/podman_${3}_amd64.deb"
 	: > "$2/podman_${3}_arm64.deb"
 	while IFS= read -r name; do fake_rpm "$2/$name"; done <<< "$(rpm_names "$3")"
+	while IFS= read -r name; do fake_pacman "$2/$name"; done <<< "$(pacman_names "$3")"
 }

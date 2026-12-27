@@ -27,6 +27,10 @@ checks it too. It is added beside the Ed25519 signature, never in its place.
 An unset or empty GLYNDOR_RELEASE_MLDSA65_KEY signs with Ed25519 only, as before
 the second signature existed, and says so. A set one that is not a valid seed is
 an error before anything is written: it never falls back to Ed25519 alone.
+
+A file named *.pkg.tar.zst (a pacman package) never gets the second signature,
+whatever GLYNDOR_RELEASE_MLDSA65_KEY holds: the pacman channel has no ML-DSA-65
+key, so that key is not read for it.
 """
 import base64
 import os
@@ -99,11 +103,15 @@ def main() -> None:
 	sig_file = sys.argv[2] if len(sys.argv) > 2 else input_file + ".sig"
 	seed = decode_seed(KEY_ENV, seed_b64)
 
+	# A pacman package gets the Ed25519 signature only: the pacman channel has no ML-DSA-65 key, and
+	# check-artifacts.sh refuses a .mldsa65.sig next to a package.
+	pacman_package = input_file.endswith(".pkg.tar.zst")
+
 	# Every check on the second key runs before anything is written, so a bad
 	# seed or a library without ML-DSA leaves no signature behind. An empty value
 	# is how a workflow passes a secret that is not configured, so it reads as
 	# unset; any other value is meant to be a key and must be one.
-	mldsa_b64 = os.environ.get(MLDSA65_KEY_ENV, "")
+	mldsa_b64 = "" if pacman_package else os.environ.get(MLDSA65_KEY_ENV, "")
 	mldsa_key = None
 	if mldsa_b64:
 		mldsa_seed = decode_seed(MLDSA65_KEY_ENV, mldsa_b64.strip())
@@ -131,7 +139,10 @@ def main() -> None:
 	print(f"signed {input_file} ({len(data):,} bytes) → {sig_file} ({len(sig)} bytes)")
 
 	if mldsa_sig is None:
-		print(f"{MLDSA65_KEY_ENV} is not set; wrote the Ed25519 signature only")
+		if pacman_package:
+			print("pacman package: Ed25519 signature only, the pacman channel has no ML-DSA-65 key")
+		else:
+			print(f"{MLDSA65_KEY_ENV} is not set; wrote the Ed25519 signature only")
 		return
 	mldsa_file = mldsa65_sig_path(sig_file)
 	write_new(mldsa_file, mldsa_sig)

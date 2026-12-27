@@ -56,14 +56,15 @@ check "a table with no rpm row writes no record" "1 absent 1" "$rc $([ -e "$WORK
 
 # --- what is signed and what is attached, for the committed table ---------------------------------
 listed="$(bash "$SCRIPT" list)"
-want="$( { printf 'podman_6.2.0+r3_amd64.deb\npodman_6.2.0+r3_arm64.deb\n'; rpm_names 6.2.0+r3; printf 'components.txt\nSHA256SUMS\n'; } )"
-check "what is signed is the two .deb, every rpm package, the record and the hashes" "$want" "$listed"
-check "which are forty four files" 44 "$(grep -c . <<< "$listed")"
+want="$( { printf 'podman_6.2.0+r3_amd64.deb\npodman_6.2.0+r3_arm64.deb\n'; rpm_names 6.2.0+r3; pacman_names 6.2.0+r3; printf 'components.txt\nSHA256SUMS\n'; } )"
+check "what is signed is the two .deb, every rpm package, the two Arch packages, the record and the hashes" "$want" "$listed"
+check "which are forty six files" 46 "$(grep -c . <<< "$listed")"
 plain="$(bash "$SCRIPT" assets false)"
-check "a release attaches each of them with its signature" 88 "$(grep -c . <<< "$plain")"
+check "a release attaches each of them with its signature" 92 "$(grep -c . <<< "$plain")"
 check "and no second signature that was not required" 0 "$(grep -c mldsa65 <<< "$plain")"
 both="$(bash "$SCRIPT" assets true)"
-check "a required second signature adds one for each" "132 44" "$(grep -c . <<< "$both") $(grep -c 'mldsa65' <<< "$both")"
+check "a required second signature adds one for each file but the Arch packages" "136 44" "$(grep -c . <<< "$both") $(grep -c 'mldsa65' <<< "$both")"
+check "and no Arch package gets a second signature, the pacman channel has no key for it" 0 "$(grep -c 'pkg\.tar\.zst\.mldsa65\.sig' <<< "$both")"
 check "and the assets of a file are the file, its signature and the second one, in that order" \
 	"SHA256SUMS|SHA256SUMS.sig|SHA256SUMS.mldsa65.sig" "$(tail -n 3 <<< "$both" | paste -sd'|')"
 for bad in "" maybe; do
@@ -104,6 +105,7 @@ signed() { # <seed>: the whole set of the release, hashed and signed
 	bash "$SCRIPT" components "$set_dir/components.txt"
 	printf 'a package\n' > "$set_dir/podman_6.2.0+r3_amd64.deb"; printf 'another\n' > "$set_dir/podman_6.2.0+r3_arm64.deb"
 	fake_rpms "$set_dir" 6.2.0+r3
+	fake_pacmans "$set_dir" 6.2.0+r3
 	bash "$SCRIPT" sums "$set_dir"
 	local f
 	while IFS= read -r f; do sign_file "$set_dir/$f" "${1:-}"; done <<< "$(bash "$SCRIPT" list)"
@@ -113,18 +115,27 @@ verify() { out="$(bash "$SCRIPT" verify "$set_dir" "$WORK/keys/ed25519.b64" "$WO
 signed; verify
 check "a set signed with the release key verifies" 0 "$rc"
 signed "$WORK/other/ed25519.seed"; verify
-check "a set signed with another key is refused" "1 1" "$rc $(says 'does not verify')"
-check "and its hashes are the ones sha256sum checks, one for every file but itself" "0 17" \
+check "a set signed with another key is refused" "1 1" "$rc $(says 'the Ed25519 and ML-DSA-65 signatures of podman_6.2.0+r3_amd64.deb do not verify')"
+check "and its hashes are the ones sha256sum checks, one for every file but itself" "0 19" \
 	"$(cd "$set_dir" && sha256sum --strict -c SHA256SUMS > /dev/null 2>&1; echo "$?") $(grep -c . "$set_dir/SHA256SUMS")"
 rpm=podman-6.2.0+r3-3.glyndor.el9.aarch64.rpm
-for f in podman_6.2.0+r3_amd64.deb podman_6.2.0+r3_arm64.deb "$rpm" components.txt SHA256SUMS; do
+pkg=podman-6.2.0+r3-1-x86_64.pkg.tar.zst
+pkgd=podman-docker-6.2.0+r3-1-any.pkg.tar.zst
+# the refusal of each file names it: an Arch package has the Ed25519 signature only, the others have both
+refusal_of() {
+	case "$1" in
+	*.pkg.tar.zst) echo "the Ed25519 signature of the Arch package $1 does not verify" ;;
+	*) echo "the Ed25519 and ML-DSA-65 signatures of $1 do not verify" ;;
+	esac
+}
+for f in podman_6.2.0+r3_amd64.deb podman_6.2.0+r3_arm64.deb "$rpm" "$pkg" "$pkgd" components.txt SHA256SUMS; do
 	signed; printf 'x\n' >> "$set_dir/$f"; verify
-	check "$f changed after it was signed is refused, by name" "1 1" "$rc $(says "the signature of $f does not verify")"
+	check "$f changed after it was signed is refused, by name" "1 1" "$rc $(says "$(refusal_of "$f")")"
 	signed; rm "$set_dir/$f.sig"; verify
 	check "$f with no signature is refused" 1 "$rc"
 done
 signed; verify true
-check "a second signature that is required and absent is refused" "1 1" "$rc $(says 'does not verify')"
+check "a second signature that is required and absent is refused" "1 1" "$rc $(says 'the Ed25519 and ML-DSA-65 signatures of podman_6.2.0+r3_amd64.deb do not verify')"
 # A list of hashes that is signed and still not the one of the files: a line short, a line of more, a hash of another file.
 for change in '1d' '$a 0000000000000000000000000000000000000000000000000000000000000000  extra' '1s/^[0-9a-f]\{4\}/ffff/'; do
 	signed; sed -i "$change" "$set_dir/SHA256SUMS"; sign_file "$set_dir/SHA256SUMS"; verify
@@ -134,6 +145,10 @@ signed; rm "$set_dir/$rpm"; verify
 check "a signed set that lacks a package is refused" 1 "$rc"
 out="$(bash "$SCRIPT" sums "$set_dir" 2>&1)"; rc=$?
 check "and no list of hashes is written over it" "1 1" "$rc $(says 'is not written without every file')"
+signed; rm "$set_dir/$pkg"; verify
+check "a signed set that lacks an Arch package is refused, by name" "1 1" "$rc $(says "$(refusal_of "$pkg")")"
+signed; printf 'x\n' > "$set_dir/$pkgd.mldsa65.sig"; verify
+check "an Arch package with a second signature is refused, by name" "1 1" "$rc $(says "the second signature of $pkgd is not expected")"
 signed; rm "$set_dir/SHA256SUMS"; chmod 000 "$set_dir/$rpm"
 out="$(bash "$SCRIPT" sums "$set_dir" 2>&1)"; rc=$?
 if [ -r "$set_dir/$rpm" ]; then
@@ -162,7 +177,7 @@ signed; verify maybe
 check "a second-signature flag that is neither true nor false is refused" "1 1" "$rc $(says 'is true or false')"
 signed; verify false "$WORK/no-venv"
 check "an environment that is not there is refused" "1 1" "$rc $(says 'the environment with the signing library is missing')"
-check "the interpreter is started isolated" 1 "$(grep -c '"\$py" -I ' "$SCRIPT")"
+check "the interpreter is started isolated, for the Arch packages too" 2 "$(grep -c -F -- "\"\$py\" -I " "$SCRIPT")"
 
 # --- usage ----------------------------------------------------------------------------------------
 bash "$SCRIPT" > /dev/null 2>&1; check "no arguments is a usage error" 2 "$?"
@@ -172,6 +187,13 @@ bash "$SCRIPT" sums > /dev/null 2>&1; check "sums without a directory is a usage
 bash "$SCRIPT" list extra > /dev/null 2>&1; check "list with an argument is a usage error" 2 "$?"
 bash "$SCRIPT" assets > /dev/null 2>&1; check "assets without a flag is a usage error" 2 "$?"
 bash "$SCRIPT" verify "$set_dir" > /dev/null 2>&1; check "verify with too few arguments is a usage error" 2 "$?"
+signed
+grep -vF "  $pkg" "$set_dir/SHA256SUMS" > "$WORK/sums-short"
+mv "$WORK/sums-short" "$set_dir/SHA256SUMS"
+sign_file "$set_dir/SHA256SUMS"
+verify
+check "a signed checksum list omitting an Arch package is refused" \
+  "1 1" "$rc $(says 'SHA256SUMS is not the hashes of the files of the release')"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

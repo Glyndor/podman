@@ -49,8 +49,10 @@ check "and when it does not answer the check shows why, with the sockets of tcp 
 # reaped first, which took longer on x86_64 than on aarch64 in the CI): it is waited for, at most ten seconds, and a
 # pasta that stays is shown with its parent, age, network and the containers of the user, never read as "sometimes".
 check "the last pasta is waited for in steps of a fifth, ten seconds at most" "1 1" "$(grep -c '^	for _ in $(seq 0 50); do$' "$HERE/scripts/package/verify/runtime-checks.sh") $(grep -c '^		sleep 0.2$' "$HERE/scripts/package/verify/runtime-checks.sh")"
+# The state is read once, in pasta_gone, where a pasta that stays is shown: the names check reads it through names_free,
+# on a line of its own, so the count is of the line in pasta_gone and not of every mention of the command.
 check "one that stays is shown with ps, its network and the containers of the user, and fails" "1 1 1" \
-	"$(grep -c 'ps -o pid,ppid,etimes,user,args' "$HERE/scripts/package/verify/runtime-checks.sh") $(grep -c 'rl state' "$HERE/scripts/package/verify/runtime-checks.sh") $(grep -c 'is still running after waiting' "$HERE/scripts/package/verify/runtime-checks.sh")"
+	"$(grep -c 'ps -o pid,ppid,etimes,user,args' "$HERE/scripts/package/verify/runtime-checks.sh") $(grep -c '^	rl state$' "$HERE/scripts/package/verify/runtime-checks.sh") $(grep -c 'is still running after waiting' "$HERE/scripts/package/verify/runtime-checks.sh")"
 check "and the check no longer asks only for the first one at the instant" 0 "$(grep -c 'test -z "$(pasta_left)"' "$HERE/scripts/package/verify/runtime-checks.sh")"
 check "the checks that need a machine of the distribution name themselves in the log" 1 "$(grep -c 'echo "== \$name"' "$SCRIPT")"
 
