@@ -3,14 +3,18 @@
 # Refuse a pull request that adds something shaped like a credential.
 #
 # Looks only at the lines <base>..<head> adds, so an old file is never a reason to
-# fail. It reports file and line and the name of the pattern, never the value: a
-# CI log of a public repository is public too.
+# fail. Every commit of the range is read against its parents, as well as the net
+# diff, so a credential that one commit adds and the next removes is still found, and
+# so is one a merge brings in; a commit message is read too. It reports file and line
+# and the name of the pattern, never the value: a CI log of a public repository is
+# public too.
 #
-# What it knows: private key blocks (a PEM file, or a PEM with its body inside a
-# string; code that only writes or checks the header line is not one), the token formats of AWS, GitHub, GitLab,
-# Slack, npm, Google and OpenAI, JWTs, and an assignment of a long value to a name
-# that says secret, token, password or key, which includes the names of the two
-# release signing keys. The last one is what catches a
+# What it knows: private key blocks (a PEM file, a PEM indented, quoted or assigned in
+# YAML, a PEM with its body inside a string, or a header whose body starts the next
+# added line; code that only writes or checks the header line is not one), the token
+# formats of AWS, GitHub, GitLab, Slack, npm, Google and OpenAI, JWTs, and an assignment
+# of a long value to a name that says secret, token, password or key, which includes the
+# names of the two release signing keys. The last one is what catches a
 # credential with a format of its own, such as a signing key in base64. A line that
 # carries the word secret-scan:allow is skipped, for a value that is public on
 # purpose; say why next to it. A file cannot carry a comment, so a repository that
@@ -41,8 +45,8 @@ export LC_ALL=C
 # record, and the text of a line is only ever matched after the second one.
 SEP=$'\037'
 
-names="$(mktemp)"; patchfile="$(mktemp)"; baseblobs="$(mktemp)"
-trap 'rm -f "$names" "$patchfile" "$baseblobs"' EXIT
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 
 # Paths the repository declares as holding throwaway keys on purpose. The list is
 # read from <base>, the branch the change lands on, never from <head>: a change
@@ -81,55 +85,108 @@ is_allowed() { # <path>
 	return 1
 }
 
-# One "path<SEP>line<SEP>text" per added line. The files come from git's own list, and
-# each one is diffed on its own and reported under the name git gave: a path read out
-# of the patch would be read out of its text too, and a line a file adds that begins
-# "++ b/" is a "+++ b/" line inside the hunk. A diff that cannot be taken stops the
-# scan: reading nothing must never read as finding nothing.
-git --literal-pathspecs diff --name-only -z "$base...$head" > "$names" || { echo "::error::could not take the diff $base...$head, so nothing was scanned" >&2; exit 1; }
-# A name with a control character (a line break, a tab) is refused whole, before any
-# record is made. Bytes outside ASCII are names like any other.
-[ "$(tr -d '\000\040-\176\200-\377' < "$names" | wc -c)" -eq 0 ] || { echo "::error::a changed file has a control character in its name, so nothing was scanned" >&2; exit 1; }
-merge_base="$(git merge-base "$base" "$head")"
+# The range is listed first and on its own: inside a process substitution the status of
+# git rev-list is dropped, and the scan would read nothing as a clean range. A range that
+# cannot be listed is an error, never an empty range.
+commits="$(git rev-list "$base..$head")" \
+	|| { echo "::error::could not diff $base...$head: could not list its commits, so nothing was scanned" >&2; exit 1; }
+merge_base="$(git merge-base "$base" "$head")" \
+	|| { echo "::error::could not diff $base...$head: no merge base, so nothing was scanned" >&2; exit 1; }
+empty_tree="$(git hash-object -t tree /dev/null)"
+
 # The content the base already holds: a file with one of these blobs adds nothing to the
 # history, whatever its path, so a move or a copy of a file is not scanned again.
-git ls-tree -r "$base" | awk '{ print $3 }' | sort -u > "$baseblobs"
-added=""
-while IFS= read -r -d '' file; do
-	if is_allowed "$file"; then continue; fi
-	new="$(git rev-parse -q --verify "$head:$file" || true)"
-	if [ -n "$new" ] && grep -qxF "$new" "$baseblobs"; then continue; fi
-	# The tree being judged carries its own .gitattributes and, on a runner, its own
-	# configuration: a file marked -diff or binary, or given a text conversion or an
-	# external diff, would show no lines. With --text git reads every file as text, a
-	# binary one included, so it never answers "Binary files differ"; the text of the
-	# file is what is read.
-	# set -e: a file whose diff cannot be taken stops the scan, with git's own message.
-	git --literal-pathspecs diff --no-color --text --no-textconv --no-ext-diff -U0 "$base...$head" -- "$file" > "$patchfile"
-	# If a changed file still shows nothing to read, the scan stops rather than pass it: a
-	# diff with no hunk for a file whose content is not empty and is not the one the change
-	# started from. A mode change, a deletion and an empty file have nothing to read and pass.
-	unread=false
-	if ! grep -aq '^@@' "$patchfile"; then
-		old="$(git rev-parse -q --verify "$merge_base:$file" || true)"
-		if [ -n "$new" ] && [ "$new" != "$old" ] && [ "$(git cat-file -s "$new")" -gt 0 ]; then unread=true; fi
-	fi
-	[ "$unread" = false ] || { echo "::error::git showed no added lines for a changed file that is not empty, so nothing was scanned" >&2; exit 1; }
-	lines="$(FILE="$file" SEP="$SEP" awk '
-		/^@@/            { inhunk = 1; split($3, a, ","); line = substr(a[1], 2) + 0; next }
-		inhunk && /^\+/  { text = substr($0, 2); if (index(text, "secret-scan:allow") == 0) print ENVIRON["FILE"] ENVIRON["SEP"] line ENVIRON["SEP"] text; line++ }
-	' "$patchfile")"
-	[ -z "$lines" ] || added+="$lines"$'\n'
-done < "$names"
-added="${added%$'\n'}"
+git ls-tree -r "$base" > "$work/tree" \
+	|| { echo "::error::could not list the files of $base, so nothing was scanned" >&2; exit 1; }
+cut -f1 "$work/tree" | awk '{ print $3 }' | sort -u > "$work/baseblobs"
 
-[ -n "$added" ] || { echo "no credential-shaped lines added"; exit 0; }
+# The records: "path SEP line SEP text" for each added line of a diff, and one for each line
+# of a commit message. "added" holds the ones that are scanned; "allrecs" holds every record,
+# marked lines included, for what has to read a line together with the one after it.
+: > "$work/added"
+: > "$work/allrecs"
+
+# What <to> adds over <from>, both commits (or the empty tree). The changed files come from
+# git's own list, and each one is diffed on its own: a path read out of the patch would be
+# read out of its text too, and a line a file adds that begins "++ b/" is a "+++ b/" line
+# inside the hunk. A diff that cannot be taken stops the scan.
+scan_pair() { # <from> <to>
+	local from="$1" to="$2" file new old unread
+	git --literal-pathspecs diff --name-only -z "$from" "$to" > "$work/names" \
+		|| { echo "::error::could not take the diff of $from and $to, so nothing was scanned" >&2; exit 1; }
+	# A name with a control character (a line break, a tab) is refused whole, before any
+	# record is made. Bytes outside ASCII are names like any other.
+	[ "$(tr -d '\000\040-\176\200-\377' < "$work/names" | wc -c)" -eq 0 ] || { echo "::error::a changed file has a control character in its name, so nothing was scanned" >&2; exit 1; }
+	while IFS= read -r -d '' file; do
+		if is_allowed "$file"; then continue; fi
+		new="$(git rev-parse -q --verify "$to:$file" || true)"
+		if [ -n "$new" ] && grep -qxF "$new" "$work/baseblobs"; then continue; fi
+		# The tree being judged carries its own .gitattributes and, on a runner, its own
+		# configuration: a file marked -diff or binary, or given a text conversion or an
+		# external diff, would show no lines. With --text git reads every file as text, a
+		# binary one included, so the text of the file is what is read.
+		# set -e: a file whose diff cannot be taken stops the scan, with git's own message.
+		git --literal-pathspecs diff --no-color --text --no-textconv --no-ext-diff -U0 "$from" "$to" -- "$file" > "$work/patch"
+		# If a changed file still shows nothing to read, the scan stops rather than pass it: a
+		# diff with no hunk for a file whose content is not empty and is not the one the change
+		# started from. A mode change, a deletion and an empty file have nothing to read and pass.
+		unread=false
+		if ! grep -aq '^@@' "$work/patch"; then
+			old="$(git rev-parse -q --verify "$from:$file" || true)"
+			if [ -n "$new" ] && [ "$new" != "$old" ] && [ "$(git cat-file -s "$new")" -gt 0 ]; then unread=true; fi
+		fi
+		[ "$unread" = false ] || { echo "::error::git showed no added lines for a changed file that is not empty, so nothing was scanned" >&2; exit 1; }
+		FILE="$file" SEP="$SEP" ALL="$work/allrecs" ADD="$work/added" awk '
+			/^@@/ { split($3, a, ","); line = substr(a[1], 2) + 0; inhunk = 1; next }
+			inhunk && /^\+/ {
+				text = substr($0, 2)
+				record = ENVIRON["FILE"] ENVIRON["SEP"] line ENVIRON["SEP"] text
+				print record >> ENVIRON["ALL"]
+				if (index(text, "secret-scan:allow") == 0) print record >> ENVIRON["ADD"]
+				line++
+			}
+		' "$work/patch"
+	done < "$work/names"
+}
+
+# The net diff is what lands.
+scan_pair "$merge_base" "$head"
+
+# Each commit against each of its parents (the root against the empty tree), and its message:
+# a token pasted into a message is a token published. The parents are the ones of the commit
+# and nothing else: %P is empty for a root commit, which is then read against the empty tree.
+while IFS= read -r sha; do
+	[ -n "$sha" ] || continue
+	parents="$(git show -s --format=%P "$sha")" \
+		|| { echo "::error::could not read the parents of $sha, so nothing was scanned" >&2; exit 1; }
+	[ -n "$parents" ] || parents="$empty_tree"
+	for parent in $parents; do scan_pair "$parent" "$sha"; done
+	message="$(git show -s --format='%B' "$sha")" \
+		|| { echo "::error::could not read the message of $sha, so nothing was scanned" >&2; exit 1; }
+	printf '%s\n' "$message" | tr -d '\000' \
+		| FILE="commit-${sha:0:12}" SEP="$SEP" ALL="$work/allrecs" ADD="$work/added" awk '
+			{
+				record = ENVIRON["FILE"] ENVIRON["SEP"] NR ENVIRON["SEP"] $0
+				print record >> ENVIRON["ALL"]
+				print record >> ENVIRON["ADD"]
+			}'
+done <<< "$commits"
+
+# A line that several commits share is read once: the first copy of each record, in order.
+dedupe() { # <file>
+	awk '!seen[$0]++' "$1" > "$1.u" && mv "$1.u" "$1"
+}
+dedupe "$work/added"
+dedupe "$work/allrecs"
+
+[ -s "$work/allrecs" ] || { echo "no credential-shaped lines added"; exit 0; }
+added="$(cat "$work/added")"
 
 # What follows matches the text of a record, after its path and its line number.
 prefix="^[^${SEP}]*${SEP}[0-9]+${SEP}"
 
 patterns=(
-	'private key block|^-----BEGIN ((RSA|EC|OPENSSH|DSA|PGP|ENCRYPTED) )?PRIVATE KEY( BLOCK)?-----[[:space:]]*$'
+	'private key block|^[[:space:]]*(-[[:space:]]+)?([A-Za-z0-9_."'"'"'-]+[[:space:]]*[:=][[:space:]]*)?([|>][+-]?[[:space:]]*)?("""|'"'"''"'"''"'"'|["'"'"'`])?-----BEGIN ((RSA|EC|OPENSSH|DSA|PGP|ENCRYPTED) )?PRIVATE KEY( BLOCK)?-----[[:space:]]*$'
 	'private key inside a string|-----BEGIN ((RSA|EC|OPENSSH|DSA|PGP|ENCRYPTED) )?PRIVATE KEY( BLOCK)?-----(\\n|[[:space:]])*[A-Za-z0-9+/]{20,}'
 	'AWS access key|(AKIA|ASIA)[0-9A-Z]{16}'
 	'GitHub token|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,}'
@@ -142,7 +199,7 @@ patterns=(
 )
 
 bad=0
-report() { # <name> <matching lines>
+report() { # <name> <matching records>
 	printf '%s\n' "$2" | awk -F"$SEP" -v what="$1" '{ print "::error::" $1 ":" $2 " " what }'
 	bad=1
 }
@@ -156,6 +213,34 @@ for entry in "${patterns[@]}"; do
 	hits="$(printf '%s\n' "$added" | grep -aE -- "$re" || true)"
 	[ -z "$hits" ] || report "$name" "$hits"
 done
+
+# A header with the body of the key on the next added line, however each is quoted or
+# indented: a key put into a string over several lines has no header that ends its line
+# and no body on the header's line. The next line is looked up by path and number, as
+# fields, so a path cannot stand for another.
+header_re='-----BEGIN ((RSA|EC|OPENSSH|DSA|PGP|ENCRYPTED) )?PRIVATE KEY( BLOCK)?-----'
+body_re='^[[:space:]]*["'"'"'`]?[A-Za-z0-9+/]{32,}={0,2}[[:space:]]*(\\n)?["'"'"'`]?,?[[:space:]]*\\?$'
+spread=""
+# The candidates are captured first: a grep that failed inside a here-string would read as a
+# scan with nothing to look at. Status 1 is no match; anything above it stops the scan.
+candidates="$(grep -aE -- "$prefix.*($header_re)" "$work/allrecs" || [ "$?" -eq 1 ])" || exit 2
+while IFS= read -r rec; do
+	[ -n "$rec" ] || continue
+	path="${rec%%"$SEP"*}"; rest="${rec#*"$SEP"}"; n="${rest%%"$SEP"*}"
+	# Every record of that path and number, not the first: the same pair turns up once per
+	# commit that touches the line, and the body can be in any of them.
+	recs="$(P="$path" N="$((n + 1))" awk -F"$SEP" '$1 == ENVIRON["P"] && $2 == ENVIRON["N"] { print }' "$work/allrecs")" || exit 1
+	while IFS= read -r next_rec; do
+		[ -n "$next_rec" ] || continue
+		next="${next_rec#*"$SEP"}"; next="${next#*"$SEP"}"
+		if grep -aqE -- "$body_re" <<< "$next"; then
+			spread+="$rec"$'\n'
+			break
+		fi
+	done <<< "$recs"
+done <<< "$candidates"
+spread="${spread%$'\n'}"
+[ -z "$spread" ] || report "private key spread over lines" "$spread"
 
 # A credential with a format of its own is caught by the name it is assigned to.
 generic='(token|secret|passw(or)?d|api[_-]?key|private[_-]?key|signing[_-]?key|access[_-]?key|ed25519[_-]?key|mldsa[0-9_-]*key|credential)[a-z0-9_]*["'"'"']?[ \t]*[:=][ \t]*["'"'"']?[a-z0-9+/_=-]{32,}'

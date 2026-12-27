@@ -234,6 +234,9 @@ tests/quality/check-mutation-coverage.test.sh
 tests/quality/check-secrets.test.sh
 	scripts/quality/**
 
+tests/quality/check-secrets-history.test.sh
+	scripts/quality/**
+
 tests/quality/check-test-coverage.test.sh
 	scripts/**
 	tests/**
