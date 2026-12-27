@@ -65,6 +65,7 @@ tests/quality/check-commit-identity.test.sh -
 tests/quality/check-folder-size.test.sh -
 tests/quality/check-mutation-coverage.test.sh -
 tests/quality/check-secrets.test.sh -
+tests/quality/check-secrets-history.test.sh -
 tests/quality/check-test-coverage.test.sh -
 tests/quality/lint/no-deprecation-notices.test.sh -
 tests/quality/mutation-scope.test.sh -
