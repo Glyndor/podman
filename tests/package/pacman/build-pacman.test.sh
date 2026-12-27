@@ -233,6 +233,10 @@ done
 
 make_payload "$WORK/nonetavark"; rm "$WORK/nonetavark/main/usr/lib/podman/netavark"
 run_packer "$WORK/nonetavark" 6.2.1+r8 "$WORK/nonetavark-out"; check "a payload without netavark is refused" 1 "$?"
+# A link whose target climbs above the package root is refused for that reason.
+make_payload "$WORK/escape"; rm "$WORK/escape/docker/usr/bin/docker"; ln -s ../../../../escape "$WORK/escape/docker/usr/bin/docker"
+run_packer "$WORK/escape" 6.2.1+r8 "$WORK/escape-out"; check "a link that leaves the package root is refused" 1 "$?"
+grep -q 'leaves the package root' "$WORK/err"; check "the refusal for a link that leaves the package root gives its reason" 0 "$?"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

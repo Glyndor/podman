@@ -541,7 +541,6 @@ check-artifacts-pkg-not-a-package	scripts/release/check-artifacts.sh	[ "$(head -
 signed-set-second-signature	scripts/release/signed-set.sh	[ ! -e "$file.mldsa65.sig" ] ||	true ||	tests/release/signed-set.test.sh
 pacman-build-die	scripts/package/pacman/build-pacman.sh	die() { echo "$*" >&2; exit 1; }	die() { echo "$*" >&2; }	tests/package/pacman/build-pacman.test.sh
 pacman-build-match-case	scripts/package/pacman/build-pacman.sh	*) return 1 ;; esac	*) return 0 ;; esac	tests/package/pacman/build-pacman.test.sh
-pacman-build-dir-count	scripts/package/pacman/build-pacman.sh	((nx <= np || folder)) && return 0 || return 1	((nx <= np || folder)) && return 0 || return 0	tests/package/pacman/build-pacman.test.sh
 pacman-build-up-empty	scripts/package/pacman/build-pacman.sh	((${#acc[@]} > 0)) || return 1	((${#acc[@]} > 0)) || return 0	tests/package/pacman/build-pacman.test.sh
 pacman-digest-pinned	scripts/package/pacman/image-digest.sh	[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no single pinned digest in the Dockerfile FROM line" >&2; exit 1; }	:	tests/package/pacman/image-digest.test.sh
 pacman-run-shortnames	scripts/package/pacman/run-build.sh	[ -s "$shortnames" ] || { echo "containers-common ships no 00-shortnames.conf" >&2; exit 1; }	:	tests/package/pacman/run-build.test.sh

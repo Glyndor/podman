@@ -62,8 +62,8 @@ docker_paths=(usr/bin/docker usr/lib/tmpfiles.d/podman-docker.conf usr/share/use
 	usr/share/doc/podman-docker/ usr/share/licenses/podman-docker/)
 docker_links=(usr/bin/podman 'usr/share/man/man*/podman*')
 
-# matches <path> <d|f> <pattern>: a directory (d) may be an ancestor of the pattern, a file (f) must be it
-# or, for a folder pattern (trailing /), be under it. Each component is matched with a shell glob.
+# matches <path> <d|f> <pattern>: a directory (d) matches when its components match the pattern's, a file (f)
+# must be the pattern or, for a folder pattern (trailing /), be under it. Each component is matched with a shell glob.
 matches() {
 	local rel="$1" kind="$2" pat="$3" folder=0 p="$3" i n
 	local -a pc xc
@@ -76,9 +76,9 @@ matches() {
 		# shellcheck disable=SC2254
 		case "${xc[i]}" in ${pc[i]}) ;; *) return 1 ;; esac
 	done
-	if [ "$kind" = d ]; then
-		((nx <= np || folder)) && return 0 || return 1
-	fi
+	# The empty directories were deleted before the check, so a directory here leads to an entry that a
+	# pattern admits; the components that match are all it needs.
+	if [ "$kind" = d ]; then return 0; fi
 	if [ "$folder" = 1 ]; then ((nx >= np)); else ((nx == np)); fi
 }
 
