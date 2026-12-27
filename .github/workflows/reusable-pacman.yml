@@ -234,6 +234,8 @@ jobs:
         run: |
           pv="$(bash scripts/package/package-version.sh "$VERSION")"
           # --privileged: a single-use hosted runner, permissions: {} and no secrets in this job; nested rootless podman needs it.
-          sudo podman run --rm --privileged \
+          # --no-hosts: without it the container takes the hosts file of this runner, which names the gateway of the runner as
+          # host.containers.internal, and the probes of the proof would reach the runner and not the machine of the proof.
+          sudo podman run --rm --privileged --no-hosts \
             -v "$RUNNER_TEMP/pkgs:/pkgs:ro" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" localhost/pdarch-test \
             bash /scripts/package/verify/pacman-test.sh /pkgs "$pv" "${PODMAN#v}" "$TEST_IMAGE"

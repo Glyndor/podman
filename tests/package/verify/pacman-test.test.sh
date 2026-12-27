@@ -54,7 +54,7 @@ newuidmap() { :; }
 newgidmap() { :; }
 
 # The functions of the script, as they are written there.
-for f in packages same_version absent_arch altered shortnames_owner restore_caps enabled_units same_packages own_conf_stays check note clean_image runtime_checks; do
+for f in packages same_version absent_arch altered shortnames_owner restore_caps enabled_units same_packages own_conf_stays check note clean_image names_gateway hosts_clean runtime_checks; do
 	awk -v f="$f" 'index($0, f "() {") == 1 { if ($0 ~ /}$/) { print; next } p = 1 } p { print } p && $0 == "}" { p = 0 }' "$SCRIPT"
 done > "$WORK/functions.sh"
 want="6.2.1+r8-1"
@@ -262,6 +262,15 @@ printf 'echo sourced\n' > "$here/runtime-checks.sh"
 runtime_checks > /dev/null 2>&1
 expect "runtime_checks names the file that did not run to its end" "the runtime checks ran to their end" "${failed[*]}"
 expect "runtime_checks does not clean up when the file did not run" "" "$(cat "$WORK/cleanup.log" 2> /dev/null)"
+
+# hosts_clean: a container started without --no-hosts takes the hosts file of the runner's podman, which names
+# host.containers.internal at the gateway of the runner, so the probes of the proofs would go to the runner.
+printf '127.0.0.1\tlocalhost\n169.254.1.2\thost.containers.internal host.docker.internal\n' > "$WORK/hosts-gateway"
+printf '127.0.0.1\tlocalhost\n' > "$WORK/hosts-clean"
+hosts_clean "$WORK/hosts-gateway" > /dev/null 2>&1
+expect "a hosts file that names host.containers.internal is refused" 1 "$?"
+hosts_clean "$WORK/hosts-clean" > /dev/null 2>&1
+expect "a hosts file without host.containers.internal is accepted" 0 "$?"
 
 # runtime-checks.sh sourced before check exists: its guard exits before any check or command of the file runs.
 RC="$HERE/scripts/package/verify/runtime-checks.sh"

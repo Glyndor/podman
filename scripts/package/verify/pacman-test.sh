@@ -170,10 +170,17 @@ package_checks() { # what a user can see of the install, the same after a fresh 
 	runtime_checks
 }
 
+# A container started without --no-hosts takes the hosts file of the podman that started it, which names
+# host.containers.internal at the gateway of that podman: the probes of the proofs would then reach the runner and not
+# this machine. The proofs need the file without the name.
+names_gateway() { grep -qw host.containers.internal "${1:-/etc/hosts}"; }
+hosts_clean() { ! names_gateway "$@"; }
+
 # The runtime checks run when runtime-checks.sh is sourced, after the checks above, so the install they prove is
 # the one of this pass. The file is sourced here and not at the top: before this point `check` does not exist.
 # runtime_checks_ran is set by its last line; when it is not, the checks did not run and the pass fails.
 runtime_checks() {
+	check "the hosts file of this container does not name host.containers.internal: the run of the proof needs --no-hosts" hosts_clean
 	runtime_checks_ran=""
 	# shellcheck source=runtime-checks.sh
 	. "$here/runtime-checks.sh"

@@ -155,6 +155,14 @@ PY2
 check "every podman call of the proof steps runs under sudo" "" "$(printf '%s\n' "$podman_calls" | grep '^bare' || true)"
 check "the pull, inspect and build calls are under sudo" "3" "$(printf '%s\n' "$podman_calls" | grep -cE '^sudo (pull|image|build)' | tr -d ' ')"
 check "the run of the proof is under sudo" "1" "$(printf '%s\n' "$podman_calls" | grep -cE '^sudo run' | tr -d ' ')"
+# the run of the proof takes no hosts file from the outer container: its probes must reach this machine, not the runner
+proof_run="$(python3 -I - "$WF" <<'PY3'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+print(next(s.get("run", "") for s in doc["jobs"]["test"]["steps"] if str(s.get("name", "")).startswith("Install it with pacman")))
+PY3
+)"
+check "the run of the proof has --no-hosts in its own command" "1" "$(printf '%s' "$proof_run" | tr -d '\\' | tr '\n' ' ' | grep -oE 'sudo podman run [^;&|]*' | grep -c -- '--no-hosts' | tr -d ' ')"
 check "the workflow reads the digest through the helper" "1" "$(grep -c 'scripts/package/pacman/image-digest.sh' "$WF" | tr -d ' ')"
 
 # the upstream fetch of each build: the commit the plan resolved must be the one fetched, and the refusal names its build
