@@ -52,35 +52,50 @@ for arch in amd64 arm64; do
 	check "build-$arch runs only when the plan says there is something to build" "needs.plan.outputs.build == 'true'" "$(gate release.yml build-$arch if | sed 's/^\${{ *//; s/ *}}$//')"
 	check "build-$arch waits for the plan" "plan" "$(gate release.yml build-$arch needs)"
 done
-check "sign waits for the plan, for the build of every architecture and for the rpm packages" "build-amd64,build-arm64,plan,rpm" "$(gate release.yml sign needs)"
+check "sign waits for the plan, for the build of every architecture, for the rpm packages and for the Arch packages" "build-amd64,build-arm64,pacman,plan,rpm" "$(gate release.yml sign needs)"
 check "the rpm packages are built only when the plan says there is something to build" "'true' == needs.plan.outputs.build" "$(gate release.yml rpm if | sed 's/^\${{ *//; s/ *}}$//')"
 check "and wait for the plan" "plan" "$(gate release.yml rpm needs)"
-# The rpm job is a call: what it builds, and that it is the release's set and not a check, is in what it passes.
-rpm_call() { # [workflow dir]: the workflow the rpm job calls, whether it is a release, and what each input is fed from
-	python3 - "${1:-$HERE/.github/workflows}/release.yml" <<'PY' 2>&1 || echo "rule failed"
+check "the Arch packages are built only when the plan says there is something to build" "'true' == needs.plan.outputs.build" "$(gate release.yml pacman if | sed 's/^\${{ *//; s/ *}}$//')"
+check "and wait for the plan" "plan" "$(gate release.yml pacman needs)"
+# A job is a call: what it builds, and that it is the release's set and not a check, is in what it passes.
+job_call() { # JOB [workflow dir]: the workflow the job calls, whether it is a release, and what each input is fed from
+	python3 - "$1" "${2:-$HERE/.github/workflows}/release.yml" <<'PY' 2>&1 || echo "rule failed"
 import sys, yaml
-job = yaml.safe_load(open(sys.argv[1]))["jobs"]["rpm"]
+job = yaml.safe_load(open(sys.argv[2]))["jobs"][sys.argv[1]]
 print(job.get("uses"), job.get("with", {}).get("upload"), job.get("permissions"))
 for key, value in sorted(job.get("with", {}).items()):
     if key != "upload" and str(value) != "${{ needs.plan.outputs." + key + " }}":
         print(f"{key} is {value}, not what the plan resolved")
 PY
 }
+rpm_call() { job_call rpm "$@"; }
+pacman_call() { job_call pacman; }
+check "the release builds the Arch packages with the shared workflow, as a release, from what the plan resolved, with no write" \
+	"./.github/workflows/reusable-pacman.yml \${{ true && true }} {'contents': 'read', 'actions': 'read'}" "$(pacman_call)"
+# The release takes the Arch packages from the job that built them, by the id and digest that job reports.
+check "sign takes the Arch packages from the job that built them, by its artifact" "pacman" "$(python3 - "$HERE/.github/workflows/release.yml" <<'PY' 2>&1
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["sign"]["steps"]
+ids = {s.get("with", {}).get("artifact-ids") for s in steps if "artifact-ids" in s.get("with", {})}
+print("pacman" if "${{ needs.pacman.outputs.artifact_id }}" in ids else "no pacman artifact")
+PY
+)"
 check "the release builds the rpm packages with the shared workflow, as a release, from what the plan resolved, with no write" \
 	"./.github/workflows/reusable-rpm.yml \${{ true && true }} {'contents': 'read', 'actions': 'read'}" "$(rpm_call)"
-sabotage release.yml "      upload: \${{ true && true }}
+# The anchors end at the Arch job's comment, so that they name the rpm job and not the one after it.
+sabotage release.yml "      upload: \${{ true && true }}  # rpm
 
-  # The job that holds the signing keys." "      upload: false
+  # The Arch packages of the release" "      upload: false
 
-  # The job that holds the signing keys." "$BAD" >/dev/null 2>&1
+  # The Arch packages of the release" "$BAD" >/dev/null 2>&1
 check "packages made as a check are named" "./.github/workflows/reusable-rpm.yml False {'contents': 'read', 'actions': 'read'}" "$(rpm_call "$BAD")"
 sabotage release.yml "      aardvark_sha: \${{ needs.plan.outputs.aardvark_sha }}
-      upload: \${{ true && true }}
+      upload: \${{ true && true }}  # rpm
 
-  # The job that holds the signing keys." "      aardvark_sha: \${{ needs.plan.outputs.podman_sha }}
-      upload: \${{ true && true }}
+  # The Arch packages of the release" "      aardvark_sha: \${{ needs.plan.outputs.podman_sha }}
+      upload: \${{ true && true }}  # rpm
 
-  # The job that holds the signing keys." "$BAD" >/dev/null 2>&1
+  # The Arch packages of the release" "$BAD" >/dev/null 2>&1
 check "packages built from another commit than the plan resolved are named" \
 	"aardvark_sha is \${{ needs.plan.outputs.podman_sha }}, not what the plan resolved" "$(rpm_call "$BAD" | sed -n '2,$p')"
 check "publish waits for the plan, for the signing and for the upgrade test of the published package" "config-upgrade,plan,sign" "$(gate release.yml publish needs)"
@@ -248,6 +263,16 @@ check "and the signing library install, which the same env keys, is named too" "
 	"$(violations isolation "$WORK/jobenv-install" | grep -c -F -- "sign: Install the signing library installs or builds an environment with a key in the environment")"
 
 
+# --- the token of the release app names the app by its client id, from the variable of the repository ---
+check "the token step of the release app takes its client id from the variable, and passes no app-id" "" "$(violations pr-app)"
+sabotage release-pr.yml "client-id: \${{ vars.PODMAN_BOT_CLIENT_ID }}" "app-id: \${{ vars.PODMAN_BOT_APP_ID }}" "$BAD" >/dev/null 2>&1
+check "the deprecated app-id input is named" "release-pr.yml: the token step of the app passes app-id, which the action deprecates; it passes client-id
+release-pr.yml: the token step of the app does not take client-id from vars.PODMAN_BOT_CLIENT_ID; it takes None" "$(violations pr-app "$BAD")"
+sabotage release-pr.yml "client-id: \${{ vars.PODMAN_BOT_CLIENT_ID }}" "client-id: \${{ secrets.PODMAN_BOT_CLIENT_ID }}" "$BAD" >/dev/null 2>&1
+check "a client id read from a secret is named" "release-pr.yml: the token step of the app does not take client-id from vars.PODMAN_BOT_CLIENT_ID; it takes '\${{ secrets.PODMAN_BOT_CLIENT_ID }}'" "$(violations pr-app "$BAD")"
+sabotage release-pr.yml "client-id: \${{ vars.PODMAN_BOT_CLIENT_ID }}" "client-id: Iv1.0123456789abcdef" "$BAD" >/dev/null 2>&1
+check "a client id written in the file is named" "release-pr.yml: the token step of the app does not take client-id from vars.PODMAN_BOT_CLIENT_ID; it takes 'Iv1.0123456789abcdef'" "$(violations pr-app "$BAD")"
+
 # --- a rehearsal reads no secret and publishes nothing ---------------------------
 check "only sign reads a signing secret, and not in a rehearsal; the rehearsal can only read" "" "$(violations rehearsal)"
 sabotage release.yml "GLYNDOR_RELEASE_ED25519_KEY: \${{ needs.plan.outputs.dry_run != 'true' && secrets.GLYNDOR_RELEASE_ED25519_KEY || '' }}" "GLYNDOR_RELEASE_ED25519_KEY: \${{ secrets.GLYNDOR_RELEASE_ED25519_KEY }}" "$BAD" >/dev/null 2>&1
@@ -259,8 +284,7 @@ sabotage release.yml "    permissions:
     # Ceiling, not measured: a download of two packages and their verification." "$BAD" >/dev/null 2>&1
 check "a rehearsal that can write is named" "rehearsal holds more than contents: read" "$(violations rehearsal "$BAD")"
 sabotage release.yml "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed
@@ -271,6 +295,7 @@ sabotage release.yml "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410
         with:
           ref: \${{ needs.plan.outputs.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed

@@ -26,7 +26,8 @@ P="$WORK/plan"
 if step release.yml plan "name=Decide whether a new release is needed" "$P"; then
 	check "the plan step's run block has no expression in it" 0 "$(grep -c '\${{' "$P/run.sh")"
 	WS="$P/ws"
-	mkdir -p "$WS/scripts/upstream" "$WS/scripts/build" "$P/bin"
+	mkdir -p "$WS/scripts/upstream" "$WS/scripts/build" "$WS/scripts/release" "$P/bin"
+	cp "$HERE/scripts/release/plan-step.sh" "$WS/scripts/release/"
 	cp "$HERE/scripts/upstream/read-released.sh" "$HERE/scripts/upstream/plan-release.sh" "$HERE/scripts/upstream/repo.sh" "$WS/scripts/upstream/"
 	cat > "$WS/scripts/upstream/latest-stable.sh" <<'SH'
 #!/bin/sh

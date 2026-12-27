@@ -48,16 +48,18 @@ GH
 		rm -rf "$R/art" "$R/calls" "$R/rt" "$R/tags"; mkdir "$R/art" "$R/rt"; : > "$R/calls"
 		printf '%s' "${PRE_TAGS-}" > "$R/tags"
 		local name
-		while IFS= read -r name; do : > "$R/art/$name"; : > "$R/art/$name.sig"; : > "$R/art/$name.mldsa65.sig"; done <<< "$NAMES"
+		# An Arch package has the Ed25519 signature only: no second signature file is made for it.
+		while IFS= read -r name; do : > "$R/art/$name"; : > "$R/art/$name.sig"; case "$name" in *.pkg.tar.zst) ;; *) : > "$R/art/$name.mldsa65.sig" ;; esac; done <<< "$NAMES"
 		[ -z "${LACKS-}" ] || rm "$R/art/$LACKS"
 		run_step "$R" "$R/art" PATH="$R/bin:$PATH" CALLS="$R/calls" TAGS="$R/tags" RUNNER_TEMP="$R/rt" TAG="${2-v6.2.0+r2}" SHA="${3-$SHA}" \
 			PODMAN=v6.2.0 NETAVARK=v2.1.0 AARDVARK=v2.1.3 RECIPE=r1 REQUIRE_MLDSA="$1" \
 			GITHUB_WORKSPACE="$HERE" GH_TOKEN=a-token GH_REPO=owner/repo
 	}
-	assets() { grep "^release create v6.2.0+r2 --verify-tag " "$R/calls" | sed 's/.*before signing\. //; s#'"$R"'/rt/##'; }
+	assets() { grep "^release create v6.2.0+r2 --verify-tag " "$R/calls" | sed 's/.*--notes-file [^ ]* //; s#'"$R"'/rt/##'; }
 	# Written out from the names: each signed file and its signature, and the second one when it is required.
 	base="$(while IFS= read -r n; do printf '%s %s.sig ' "$n" "$n"; done <<< "$NAMES" | sed 's/ $//')"
-	mldsa="$(while IFS= read -r n; do printf '%s %s.sig %s.mldsa65.sig ' "$n" "$n" "$n"; done <<< "$NAMES" | sed 's/ $//')"
+	# The Arch packages carry the Ed25519 signature only.
+	mldsa="$(while IFS= read -r n; do case "$n" in *.pkg.tar.zst) printf '%s %s.sig ' "$n" "$n" ;; *) printf '%s %s.sig %s.mldsa65.sig ' "$n" "$n" "$n" ;; esac; done <<< "$NAMES" | sed 's/ $//')"
 
 	release true
 	check "a required second signature: the release is created on the commit the plan fixed, from the exact names" "0 1 $mldsa" \

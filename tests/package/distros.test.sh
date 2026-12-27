@@ -27,6 +27,8 @@ check "the rows of a format come from one reading: id, architectures and the dep
 	"$(for id in $(bash "$SCRIPT" ids rpm); do printf '%s|%s|%s\n' "$id" "$(bash "$SCRIPT" field "$id" arches)" "$(bash "$SCRIPT" field "$id" extras)"; done)" "$(bash "$SCRIPT" rows rpm)"
 check "a format with no row has no rows" "0 " "$(bash "$SCRIPT" rows deb > "$WORK/v" 2>&1; echo "$? $(cat "$WORK/v")")"
 check "rows without a format is a usage error" "2" "$(bash "$SCRIPT" rows > /dev/null 2>&1; echo "$?")"
+check "the passt of the arch row is the one its package requires (passt>=2026_07_16, the same date)" \
+	"$(bash "$SCRIPT" field arch passt_min)" "$(grep -o 'passt>=[0-9_]*' "$HERE/scripts/package/pacman/build-pacman.sh" | head -n 1 | sed 's/passt>=//; s/_//g')"
 check "every id is a format of the contract" "" "$(for id in $(bash "$SCRIPT" ids rpm) $(bash "$SCRIPT" ids pacman); do bash "$SCRIPT" field "$id" format | grep -v -x -e rpm -e pacman; done)"
 
 # Every id has the image it is built in, every image is pinned to a digest except the three whose registry drops the
@@ -40,6 +42,10 @@ check "every id is a format of the contract" "" "$(for id in $(bash "$SCRIPT" id
 # and Red Hat's UBI keep the digests they replace, so they stay pinned: the list below is the whole exception, an image
 # that is on it must not carry a digest and one that is not must.
 MOVING="fc44 fc45 tumbleweed"
+# The one exception to "one RUN and nothing else": the Arch image takes ARG SNAPSHOT, the date of the Arch Linux Archive
+# snapshot its packages come from, since the archive fixes the packages of that day; the rpm repositories keep what they
+# publish and have no such snapshot. Only a pacman row may be on this list.
+SNAPSHOTTED="arch"
 # Every image a row uses: the one it is built in (its id) and the ones it is also proved on (its tests column), each with
 # the row it belongs to, which says the architectures it has to have.
 images() { # -> "<image> <row>" per line
@@ -50,6 +56,28 @@ images() { # -> "<image> <row>" per line
 	done
 }
 moving() { case " $MOVING " in *" $1 "*) return 0 ;; esac; return 1; }
+snapshotted() { case " $SNAPSHOTTED " in *" $1 "*) return 0 ;; esac; return 1; }
+# The instructions of a Dockerfile after its FROM, a continued line joined to the one it continues, and their counts:
+# all of them, the RUN ones and the ARG SNAPSHOT ones.
+instructions() { awk '{ if (sub(/\\$/, "")) { buf = buf $0; next } print buf $0; buf = "" }' "$1" | grep -v -e '^#' -e '^$' -e '^FROM '; }
+counts() { echo "$(instructions "$1" | wc -l | tr -d ' ') $(instructions "$1" | grep -c '^RUN ') $(instructions "$1" | grep -c -x 'ARG SNAPSHOT')"; }
+# base_ref <Dockerfile>: the one image a Dockerfile is built from, that is a FROM which names no stage declared before it.
+# A Dockerfile with zero or more than one such FROM prints refs=N, and the caller fails on it.
+base_ref() { awk '/^FROM /{ img = $2; if (!(img in stages)) { n++; ref = img } if ($3 == "AS" && $4 != "") stages[$4] = 1 } END { if (n == 1) print ref; else print "refs=" (n + 0) }' "$1"; }
+# stage_counts <Dockerfile>: the counts of each stage after its FROM, one stage per line, in the order of the file.
+stage_counts() {
+	awk -v d="$WORK/stage" '/^FROM /{ n++ } n > 0 { print > (d "." n) }' "$1"
+	for s in "$WORK"/stage.*; do counts "$s"; done
+	rm -f "$WORK"/stage.*
+}
+# per_stage <n>: the counts the rule wants for each of n stages, one line per stage.
+per_stage() { local _; for _ in $(seq "$1"); do echo "2 1 1"; done; }
+printf 'FROM x@sha256:00\nARG SNAPSHOT\nRUN a \\\n && b\n' > "$WORK/snap-ok"
+printf 'FROM x@sha256:00\nARG SNAPSHOT\nRUN a\nRUN b\n' > "$WORK/snap-two-runs"
+printf 'FROM x@sha256:00\nARG SNAPSHOT\nARG OTHER\nRUN a\n' > "$WORK/snap-two-args"
+check "a snapshot image is one ARG SNAPSHOT and one RUN, a continued RUN counted as one" "2 1 1" "$(counts "$WORK/snap-ok")"
+check "a second RUN is seen by the count, so the rule refuses it" "no" "$([ "$(counts "$WORK/snap-two-runs")" = "2 1 1" ] && echo yes || echo no)"
+check "a second ARG is seen by the count, so the rule refuses it" "no" "$([ "$(counts "$WORK/snap-two-args")" = "2 1 1" ] && echo yes || echo no)"
 while read -r id row; do
 	file="$HERE/scripts/package/images/$id/Dockerfile"
 	check "$id has its image" 1 "$([ -f "$file" ] && echo 1 || echo 0)"
@@ -61,10 +89,15 @@ while read -r id row; do
 			"$(grep -c -e 'NOT by digest, on purpose' -e 'measured on 2026-11-24' "$file" | sed 's/^2$/1/')"
 	else
 		check "$id's image is one FROM, a release tag and a sha256 digest, because its registry keeps the digests it replaces" 1 \
-			"$(grep -c -E '^FROM [a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$' "$file")"
+			"$(grep -c -E '^FROM [a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}( AS [A-Za-z0-9_.-]+)?$' "$file")"
 	fi
-	check "$id's image has no other instruction than the one RUN that installs the programs of the proof" "1 1" \
-		"$(grep -v -e '^#' -e '^$' -e '^FROM ' "$file" | wc -l | tr -d ' ') $(grep -c '^RUN ' "$file")"
+	if snapshotted "$id"; then
+		check "$id is a pacman row, the one format whose image takes the snapshot of its packages" 1 \
+			"$([ "$(bash "$SCRIPT" field "$row" format)" = pacman ] && echo 1 || echo 0)"
+		check "$id's every stage is one ARG SNAPSHOT and one RUN, nothing else" "$(per_stage "$(grep -c '^FROM ' "$file")")" "$(stage_counts "$file")"
+	else
+		check "$id's image has no other instruction than the one RUN that installs the programs of the proof" "1 1 0" "$(counts "$file")"
+	fi
 done < <(images)
 # An image is built and tested on every architecture its row names, from the one Dockerfile, so the digest it is
 # pinned to is the digest of an INDEX with an image for each: the digest of one architecture's manifest makes the
@@ -113,8 +146,17 @@ check "an image pinned by digest is asked for by the digest" "buildx imagetools 
 printf '#!/bin/sh\necho "$FAKE_ERROR" >&2\nexit 1\n' > "$WORK/fakeregistry/docker"
 check "a registry that cannot be reached is not told as gone" "cannot read the manifest of registry.example/x:latest@sha256:00 with docker or podman" \
 	"$(FAKE_ERROR='dial tcp: connection refused' PATH="$WORK/fakeregistry:$PATH" platforms registry.example/x:latest@sha256:00)"
+printf 'FROM x/y:1@sha256:00 AS clean\nFROM clean\n' > "$WORK/stage-two"
+printf 'FROM x/y:1@sha256:00\nFROM z/w:2@sha256:00\n' > "$WORK/stage-images"
+printf 'ARG A\n' > "$WORK/stage-none"
+check "a FROM of an earlier stage of the same file is not an image: the base is the image of the first stage" "x/y:1@sha256:00" "$(base_ref "$WORK/stage-two")"
+check "two images in one Dockerfile are told as two, not as one" "refs=2" "$(base_ref "$WORK/stage-images")"
+check "a Dockerfile with no FROM is told as zero" "refs=0" "$(base_ref "$WORK/stage-none")"
 while read -r id row; do
-	ref="$(sed -n 's/^FROM \([^ ]*\)$/\1/p' "$HERE/scripts/package/images/$id/Dockerfile")"
+	ref="$(base_ref "$HERE/scripts/package/images/$id/Dockerfile")"
+	case "$ref" in
+	refs=*) check "$id's Dockerfile has exactly one image reference, not ${ref#refs=}" 1 0; continue ;;
+	esac
 	want="$(bash "$SCRIPT" field "$row" arches | tr ',' '\n' | sed 's/x86_64/amd64/; s/aarch64/arm64/' | sort | paste -sd' ')"
 	got="$(platforms "$ref")"
 	if [ "$got" = gone ]; then

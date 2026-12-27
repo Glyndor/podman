@@ -62,7 +62,7 @@ jobs:
         id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ vars.PODMAN_BOT_APP_ID }}
+          client-id: ${{ vars.PODMAN_BOT_CLIENT_ID }}
           private-key: ${{ secrets.PODMAN_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write

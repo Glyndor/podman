@@ -55,7 +55,8 @@ PY
 		sign_stage "$WS" "$S/rt/stage" 6.2.0
 		local name
 		if [ "$4" != absent ]; then
-			while IFS= read -r name; do : > "$S/rt/stage/$name.mldsa65.sig"; done <<< "$NAMES"
+			# an Arch package never carries the second signature (signed-set.sh refuses one next to it)
+			while IFS= read -r name; do case "$name" in *.pkg.tar.zst) ;; *) : > "$S/rt/stage/$name.mldsa65.sig" ;; esac; done <<< "$NAMES"
 		fi
 		case "$1" in
 			on) printf "${head}required\n" > "$SWITCH" ;;
@@ -113,7 +114,8 @@ PY
 
 	# --- the switch as committed --------------------------------------------------
 	sign committed empty "" absent
-	check "the switch this repository commits requires nothing: the release of today goes through" "0 18 0 1" \
+	# 20 files are signed: 18 with the Ed25519 and the ML-DSA-65 key, and the 2 Arch packages with the Ed25519 key only
+	check "the switch this repository commits requires nothing: the release of today goes through" "0 20 0 1" \
 		"$rc $(signed) $(required) $(grep -c -x require_mldsa=false "$S/out")"
 	check "and it says so in a comment, with no line that would switch it on" 0 "$(grep -c -x 'required' "$HERE/keyring/second-signature-required")"
 	sign missing empty "" absent

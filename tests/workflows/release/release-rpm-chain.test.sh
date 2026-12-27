@@ -100,16 +100,20 @@ downloaded() {
 		dpkg-deb --root-owner-group -Znone --build "$root" "$WORK/sr/built/deb-$a/podman_${V}_$a.deb" > /dev/null
 	done
 	cp -R "$WORK/gt/set" "$WORK/sr/built/rpm"
+	# the two Arch packages, as the pacman job uploads them: the zstd magic, then their own name
+	mkdir -p "$WORK/sr/built/pacman"
+	while IFS= read -r a; do printf '\x28\xb5\x2f\xfd%s\n' "$a" > "$WORK/sr/built/pacman/$a"; done <<< "$(bash "$HERE/scripts/release/pacman/names.sh" release "$V")"
 }
 checks() {
-	run_step "$Q" "$HERE" RUNNER_TEMP="$WORK/sr" TAG="v$V" RPM_MANIFEST="$MANIFEST" \
+	PMANIFEST="$(bash "$HERE/scripts/release/pacman/digest.sh" "$V" "$WORK/sr/built/pacman")"
+	run_step "$Q" "$HERE" RUNNER_TEMP="$WORK/sr" TAG="v$V" RPM_MANIFEST="$MANIFEST" PACMAN_MANIFEST="$PMANIFEST" \
 		AMD64_SHA256="$(sha256sum "$WORK/sr/built/deb-amd64/podman_${V}_amd64.deb" | cut -d' ' -f1)" \
 		ARM64_SHA256="$(sha256sum "$WORK/sr/built/deb-arm64/podman_${V}_arm64.deb" | cut -d' ' -f1)"
 	hashes=$rc
 	run_step "$S" "$HERE" RUNNER_TEMP="$WORK/sr" TAG="v$V"
 }
 downloaded; checks
-check "the set that was gathered passes both checks of the signer, and is staged with the .deb" "0 0 42" "$hashes $rc $(find "$WORK/sr/stage" -type f | wc -l)"
+check "the set that was gathered passes both checks of the signer, and is staged with the .deb and the Arch packages" "0 0 44" "$hashes $rc $(find "$WORK/sr/stage" -type f | wc -l)"
 signed_set() { TAG="v$V" PODMAN=v6.2.1 NETAVARK=v2.1.0 AARDVARK=v2.1.0 RECIPE=abc bash "$HERE/scripts/release/signed-set.sh" "$@"; }
 sign_all() {
 	signed_set components "$WORK/sr/stage/components.txt" && signed_set sums "$WORK/sr/stage" || return 1

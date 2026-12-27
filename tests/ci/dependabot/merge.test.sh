@@ -463,13 +463,16 @@ steps = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]["merge"]["st
 assert "uses" not in steps[0], "the first step checks out"
 open(sys.argv[2], "w", encoding="utf-8").write(steps[0]["run"])
 PY
-first() { # <ref> : the status of the first step
+first() { # <ref> [<event>] : the status of the first step
 	local rc=0
-	GITHUB_REF="$1" GITHUB_ENV="$WORK/env" bash -e "$WORK/first.sh" >/dev/null 2>&1 || rc=$?
+	GITHUB_EVENT_NAME="${2:-workflow_dispatch}" GITHUB_REF="$1" GITHUB_ENV="$WORK/env" bash -e "$WORK/first.sh" >/dev/null 2>&1 || rc=$?
 	echo "$rc"
 }
 check "the first step refuses a branch that is not develop" "1" "$(first refs/heads/feature)"
 check "and lets develop go on" "0" "$(first refs/heads/develop)"
+check "a run by hand from main is refused" "1" "$(first refs/heads/main workflow_dispatch)"
+check "the clock starts a pass from main and it goes on" "0" "$(first refs/heads/main schedule)"
+check "the clock refuses a branch that is neither develop nor main" "1" "$(first refs/heads/feature schedule)"
 
 # A verdict whose mark never changes: nothing is merged, and the issue says it once, not every pass.
 left stuck 'github-actions[bot]' 0

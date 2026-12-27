@@ -33,12 +33,13 @@ export GLYNDOR_TOOLS_FILE="$WORK/no-tools.txt"
 objcopy --add-section .debug_probe=/etc/hostname /bin/true "$WORK/debug-true" 2> /dev/null
 cat > "$WORK/src/Makefile" <<MK
 all:
-	@echo "\$(EXTRA_BUILDTAGS)" > $WORK/tags; echo "\$\$CGO_CFLAGS" > $WORK/cflags; echo "\$\$CGO_LDFLAGS" > $WORK/ldflags; echo "\$\$GOFLAGS" > $WORK/goflags; echo "\$\$GOTOOLCHAIN" > $WORK/gotoolchain
+	@echo "\$(EXTRA_BUILDTAGS)" > $WORK/tags; echo "\$(BUILDTAGS)" > $WORK/buildtags; echo "\$\$CGO_CFLAGS" > $WORK/cflags; echo "\$\$CGO_LDFLAGS" > $WORK/ldflags; echo "\$\$GOFLAGS" > $WORK/goflags; echo "\$\$GOTOOLCHAIN" > $WORK/gotoolchain
 	rm -f bin/podman; [ -n "\$\$FAKE_NO_BIN" ] || install -D -m755 /bin/true bin/podman
 	[ -n "\$\$FAKE_NO_MD2MAN" ] || install -D -m755 /bin/true test/tools/build/go-md2man
 install:
 	install -D -m755 \$(if \$(FAKE_DEBUG),$WORK/debug-true,/bin/true) \$(DESTDIR)\$(PREFIX)/bin/podman
 	install -D -m755 /bin/true \$(DESTDIR)\$(PREFIX)/bin/podman-remote
+	install -D -m755 /bin/true \$(DESTDIR)\$(LIBEXECDIR)/podman/rootlessport
 	[ -n "\$\$FAKE_NO_LINK" ] || ln -sf podman \$(DESTDIR)\$(PREFIX)/bin/podmansh
 	install -D -m644 /dev/null \$(DESTDIR)\$(PREFIX)/share/man/man1/podman-run.1
 	install -D -m644 /dev/null \$(DESTDIR)\$(PREFIX)/share/man/man1/podmansh.1
@@ -52,9 +53,12 @@ install.docker:
 install.docker-docs:
 	install -D -m644 /dev/null \$(DESTDIR)\$(PREFIX)/share/man/man1/docker.1
 MK
+sed -i "1i LIBEXECDIR ?= \$(PREFIX)/libexec" "$WORK/src/Makefile"
+# The probes of the real Makefile turn libsqlite3 and libsubid on where their headers are; the Arch image has them.
+sed -i "1i BUILDTAGS ?= grpcnotrace libsqlite3 libsubid systemd seccomp" "$WORK/src/Makefile"
 for c in nv aa; do
 	touch "$WORK/$c/Cargo.lock"
-	printf 'all:\n\t@echo "$(CARGO)" > %s/cargo-%s; echo "$(GOMD2MAN)" > %s/md2man-%s\ninstall:\n\tinstall -D -m755 /bin/true $(DESTDIR)$(PREFIX)/libexec/podman/%s\n' "$WORK" "$c" "$WORK" "$c" "$([ "$c" = nv ] && echo netavark || echo aardvark-dns)" > "$WORK/$c/Makefile"
+	printf 'all:\n\t@echo "$(CARGO)" > %s/cargo-%s; echo "$(GOMD2MAN)" > %s/md2man-%s\nLIBEXECDIR ?= $(PREFIX)/libexec\ninstall:\n\tinstall -D -m755 /bin/true $(DESTDIR)$(LIBEXECDIR)/podman/%s\n' "$WORK" "$c" "$WORK" "$c" "$([ "$c" = nv ] && echo netavark || echo aardvark-dns)" > "$WORK/$c/Makefile"
 done
 printf '[package]\nname = "netavark"\nversion = "2.1.0"\n' > "$WORK/nv/Cargo.toml"
 printf '[package]\nname = "aardvark-dns"\nversion = "2.1.3"\n' > "$WORK/aa/Cargo.toml"
@@ -109,6 +113,10 @@ for want in selinux seccomp systemd; do
 done
 printf '\tbuild\t-buildmode=pie\n\tbuild\t-tags=seccomp,systemd\n\tbuild\t-trimpath=true\n' > "$WORK/info"
 b arch; check "Arch has no SELinux and the tag is not asked of it" 0 "$rc"
+check "Arch keeps the helpers of Podman in /usr/lib/podman, where its containers-common looks for them" "usr/lib/podman/aardvark-dns usr/lib/podman/netavark usr/lib/podman/rootlessport" \
+	"$(cd "$P/main" && for f in usr/lib/podman/aardvark-dns usr/lib/podman/netavark usr/lib/podman/rootlessport; do [ -e "$f" ] && echo "$f"; done | paste -sd' ')"
+check "and puts nothing under /usr/libexec" 0 "$(find "$P/main/usr/libexec" 2> /dev/null | wc -l | tr -d ' ')"
+check "Arch gives make the tags of the rpm builds: no libsqlite3 and no libsubid, though their headers exist" "grpcnotrace systemd seccomp containers_image_openpgp" "$(cat "$WORK/buildtags")"
 for flag in -trimpath=true -buildmode=pie; do
 	printf '%s\n' "$full_info" | grep -v -e "$flag" > "$WORK/info"
 	b fedora; check "a binary without $flag is refused" "1 1" "$rc $(says "the built podman lacks $flag")"

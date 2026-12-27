@@ -204,6 +204,8 @@ check "no file under /etc/containers belongs to podman" test "$(rpm -ql podman |
 # --- containers as root and without root ------------------------------------------------------
 # shellcheck source=runtime-checks.sh
 . "$here/runtime-checks.sh"
+# The rootless containers and networks of the checks are the probe user's, and the root ones are removed below.
+runtime_cleanup
 
 # --- uninstall ---------------------------------------------------------------------------------------------
 p rm -af > /dev/null 2>&1 || true

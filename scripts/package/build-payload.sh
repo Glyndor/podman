@@ -36,8 +36,8 @@ family="${5:?family}"
 shortnames="${6:?shortnames.conf}"
 
 case "$family" in
-	fedora | el | amzn | suse) selinux=1; format=rpm ;;
-	arch) selinux=0; format=pacman ;;
+	fedora | el | amzn | suse) selinux=1; format=rpm; libexecdir=/usr/libexec ;;
+	arch) selinux=0; format=pacman; libexecdir=/usr/lib ;;
 	*) echo "unknown family: $family" >&2; exit 2 ;;
 esac
 # Every program the three Makefiles run, named before anything is compiled: a missing one found by
@@ -66,7 +66,12 @@ export CGO_CFLAGS="-O2 -g $flow_protection -D_FORTIFY_SOURCE=2"
 export CGO_LDFLAGS="-Wl,-z,relro -Wl,-z,now"
 SOURCE_DATE_EPOCH="$(git -C "$podman_src" log -1 --format=%ct 2>/dev/null || date +%s)"
 export SOURCE_DATE_EPOCH
-make -C "$podman_src" PREFIX=/usr EXTRA_BUILDTAGS=containers_image_openpgp \
+# The Makefile turns libsqlite3 and libsubid on wherever their headers are, and Arch has them: the
+# Arch build gets the tags of the rpm builds instead, which link no sqlite or subid library. Podman
+# then uses the sqlite of its own (mattn/go-sqlite3). Arch's btrfs-progs supplies the btrfs headers.
+buildtags=()
+[ "$family" != arch ] || buildtags=(BUILDTAGS="grpcnotrace systemd seccomp containers_image_openpgp")
+make -C "$podman_src" PREFIX=/usr EXTRA_BUILDTAGS=containers_image_openpgp "${buildtags[@]}" \
 	BUILD_INFO="$SOURCE_DATE_EPOCH" BUILD_ORIGIN="Glyndor" >&2
 
 # The binary has to carry what was asked for: a Makefile that stops passing a flag along would
@@ -81,7 +86,7 @@ wanted=('-trimpath=true' '-buildmode=pie' 'seccomp' 'systemd')
 for want in "${wanted[@]}"; do
 	grep -q -- "$want" <<<"$built" || { echo "the built podman lacks $want" >&2; exit 1; }
 done
-make -C "$podman_src" install PREFIX=/usr DESTDIR="$stage" >&2
+make -C "$podman_src" install PREFIX=/usr LIBEXECDIR="$libexecdir" DESTDIR="$stage" >&2
 make -C "$podman_src" install.completions PREFIX=/usr DESTDIR="$stage" >&2
 
 # The docker shim and the podmansh link are separate packages in every distribution, because
@@ -118,7 +123,7 @@ md2man="$podman_src/test/tools/build/go-md2man"
 for src in "$netavark_src" "$aardvark_src"; do
 	[ -f "$src/Cargo.lock" ] || { echo "$src has no Cargo.lock to build against" >&2; exit 1; }
 	make -C "$src" CARGO="cargo --locked" GOMD2MAN="$md2man" >&2
-	make -C "$src" install PREFIX=/usr DESTDIR="$stage" GOMD2MAN="$md2man" >&2
+	make -C "$src" install PREFIX=/usr LIBEXECDIR="$libexecdir" DESTDIR="$stage" GOMD2MAN="$md2man" >&2
 done
 
 # Every ELF of the three trees, listed once: an executable bit does not make a file a binary.

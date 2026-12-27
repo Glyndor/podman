@@ -45,7 +45,7 @@ EVENTS="build-check.yml	pull_request
 commit-hygiene.yml	pull_request
 deprecations.yml	pull_request
 dco.yml	pull_request
-dependabot-merge.yml	workflow_dispatch
+dependabot-merge.yml	schedule workflow_dispatch
 keyring-watch.yml	schedule workflow_dispatch
 line-limit.yml	pull_request
 main-guard.yml	pull_request
@@ -79,6 +79,9 @@ workflow-lint / workflow-lint	workflow-lint.yml	yes
 decide	build-check.yml,mutation.yml,package-check.yml	no
 plan	build-check.yml,package-check.yml	no
 rpm / list	package-check.yml	no
+pacman / Build the Arch Linux packages	package-check.yml	no
+pacman / Build the Arch Linux packages again	package-check.yml	no
+pacman / Compare the two builds and prove the packages	package-check.yml	no
 rpm / gather	package-check.yml	no
 sweep	mutation.yml	no"
 

@@ -87,17 +87,17 @@ if step release.yml sign "name=Check the artifact of each package is the one the
 	mkdir -p "$I/bin"
 	printf '#!/bin/sh\n[ -z "$FAKE_GH_FAILS" ] || exit 1\nprintf "%%b" "$ROWS"\n' > "$I/bin/gh"; chmod +x "$I/bin/gh"
 	SHA=0123456789abcdef0123456789abcdef01234567
-	H1="$(printf 'a%.0s' $(seq 1 64))"; H2="$(printf 'b%.0s' $(seq 1 64))"; H3="$(printf 'c%.0s' $(seq 1 64))"
-	rows() { # <amd64 expired> <arm64 commit> <rpm-set name>: the three artifacts of a run
-		printf 'deb-amd64\\t11\\t%s\\t%s\\tsha256:%s\\ndeb-arm64\\t12\\tfalse\\t%s\\tsha256:%s\\n%s\\t14\\tfalse\\t%s\\tsha256:%s\\nsigned\\t13\\tfalse\\t%s\\tsha256:%s\\n' \
-			"$1" "$SHA" "$H1" "$2" "$H2" "$3" "$SHA" "$H3" "$SHA" "$H2"
+	H1="$(printf 'a%.0s' $(seq 1 64))"; H2="$(printf 'b%.0s' $(seq 1 64))"; H3="$(printf 'c%.0s' $(seq 1 64))"; H4="$(printf 'd%.0s' $(seq 1 64))"
+	rows() { # <amd64 expired> <arm64 commit> <rpm-set name>: the four artifacts of a run
+		printf 'deb-amd64\\t11\\t%s\\t%s\\tsha256:%s\\ndeb-arm64\\t12\\tfalse\\t%s\\tsha256:%s\\n%s\\t14\\tfalse\\t%s\\tsha256:%s\\npacman-set\\t15\\tfalse\\t%s\\tsha256:%s\\nsigned\\t13\\tfalse\\t%s\\tsha256:%s\\n' \
+			"$1" "$SHA" "$H1" "$2" "$H2" "$3" "$SHA" "$H3" "$SHA" "$H4" "$SHA" "$H2"
 	}
 	good="$(rows false "$SHA" rpm-set)"
 	ids() { # <rows> [VAR=value]...: runs the step as the build jobs reported 11/H1, 12/H2 and 14/H3; sets $rc and $out
 		local r="$1"; shift
 		rm -rf "$I/rt"; mkdir "$I/rt"
 		run_step "$I" "$HERE" PATH="$I/bin:$PATH" ROWS="$r" RUNNER_TEMP="$I/rt" GH_TOKEN=a-token GH_REPO=owner/repo RUN_ID=77 SHA="$SHA" \
-			AMD64_ID=11 AMD64_DIGEST="sha256:$H1" ARM64_ID=12 ARM64_DIGEST="$H2" RPMSET_ID=14 RPMSET_DIGEST="$H3" "$@"
+			AMD64_ID=11 AMD64_DIGEST="sha256:$H1" ARM64_ID=12 ARM64_DIGEST="$H2" RPMSET_ID=14 RPMSET_DIGEST="$H3" PACMANSET_ID=15 PACMANSET_DIGEST="$H4" "$@"
 	}
 	ids "$good"
 	check "ids and digests the build jobs reported, in the list of this run, for the commit, unexpired: it goes on" "0 1 1" \
@@ -144,8 +144,10 @@ if step release.yml sign "name=Check each package is the file the build hashed b
 		fake_rpms "$Q/rt/built/rpm" 6.2.0
 		A_SUM="$(printf '%s' amd | sha256sum | cut -d' ' -f1)"; R_SUM="$(printf '%s' arm | sha256sum | cut -d' ' -f1)"
 		M_SUM="$(bash "$HERE/scripts/release/rpm/collect.sh" digest 6.2.0 "$Q/rt/built/rpm")"
+		fake_pacmans "$Q/rt/built/pacman" 6.2.0
+		P_SUM="$(bash "$HERE/scripts/release/pacman/digest.sh" 6.2.0 "$Q/rt/built/pacman")"
 	}
-	hashed() { run_step "$Q" "$HERE" RUNNER_TEMP="$Q/rt" TAG=v6.2.0 AMD64_SHA256="$A_SUM" ARM64_SHA256="$R_SUM" RPM_MANIFEST="$M_SUM" "$@"; }
+	hashed() { run_step "$Q" "$HERE" RUNNER_TEMP="$Q/rt" TAG=v6.2.0 AMD64_SHA256="$A_SUM" ARM64_SHA256="$R_SUM" RPM_MANIFEST="$M_SUM" PACMAN_MANIFEST="$P_SUM" "$@"; }
 	one=podman-6.2.0+r1-1.glyndor.fc45.x86_64.rpm
 	built amd arm; hashed
 	check "packages that are the files the builds hashed go on" "0" "$rc"

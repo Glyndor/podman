@@ -9,10 +9,25 @@
 # sources it has already defined `check`, `note`, the array `failed` and the variable `image`
 # (the container image the containers run, by digest).
 
+# The checks run when this file is sourced, so they need what the sourcing script defines. Without it, the
+# first `check` would be "command not found" and the checks would pass in silence: refuse to start instead.
+if ! declare -F check > /dev/null; then
+	echo "runtime-checks.sh: check is not defined yet; source it after the script that sources it defines check" >&2
+	exit 1
+fi
+# The names the checks create must be free when they start, or a run before this one left them behind.
+names_free() { # <command that lists the names>: none of the names of the checks is in its output
+	local listed
+	listed="$("$@")" || return 1
+	if grep -E -w 'rootnet|rootnet-a|hostlisten|rlnet|rl-a|rl-b' <<< "$listed" > /dev/null; then return 1; fi
+}
+root_list() { p ps -a --format '{{.Names}}' && p network ls --format '{{.Name}}'; }
+
 # --- containers as root --------------------------------------------------------------------------------
 # vfs, because the storage of a container is itself an overlay filesystem, on which the overlay
 # driver cannot be stacked.
 p() { podman --storage-driver vfs "$@"; }
+check "the names of the root checks are free" names_free root_list
 check "podman info answers" p info
 check "the image is pulled by digest" p pull "docker://$image"
 check "a container runs as root" bash -c "[ \"\$(podman --storage-driver vfs run --rm --network none '$image' echo root-ok)\" = root-ok ]"
@@ -72,6 +87,7 @@ case "\$1" in
 		kill %1 2> /dev/null
 		echo "the API answered \$code: \$(cat /tmp/rl-stop.body)"
 		[ "\$code" = 204 ] ;;
+	rm) \$P rm -f rl-a rl-b > /dev/null 2>&1; \$P network rm -f rlnet > /dev/null 2>&1; exit 0 ;;
 esac
 ROOTLESS
 rl() { runuser -u probe -- bash /tmp/rootless.sh "$1"; }
@@ -103,6 +119,7 @@ pasta_gone() {
 	rl state
 	return 1
 }
+check "the names of the rootless checks are free" names_free rl state
 # What decides whether an unprivileged user can get a namespace here, written down for the run that fails.
 note "kernel.apparmor_restrict_unprivileged_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>&1) user.max_user_namespaces=$(cat /proc/sys/user/max_user_namespaces 2>&1) newuidmap=$(command -v newuidmap)"
 check "an unprivileged user can map ids and Podman can create its namespace" rl userns
@@ -140,3 +157,13 @@ else
 	note "an unprivileged user cannot map ids here: the rootless checks cannot run, and that is a failure"
 	failed+=("rootless")
 fi
+
+# What the checks leave, so that a second run finds the names free. The caller checks the sentinel below.
+runtime_cleanup() {
+	p rm -f rootnet-a hostlisten > /dev/null 2>&1 || true
+	p network rm -f rootnet > /dev/null 2>&1 || true
+	rl rm > /dev/null 2>&1 || true
+}
+# Set last: the sourcing script fails when the checks above did not run to their end.
+# shellcheck disable=SC2034 # read by pacman-test.sh and rpm-test.sh after sourcing
+runtime_checks_ran=1

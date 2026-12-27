@@ -37,6 +37,7 @@ fresh() {
 	mkdeb "$WORK/in/deb-amd64/podman_$1_amd64.deb" podman "$1" amd64
 	mkdeb "$WORK/in/deb-arm64/podman_$1_arm64.deb" podman "$1" arm64
 	fake_rpms "$WORK/in/rpm" "$1"
+	fake_pacmans "$WORK/in/pacman" "$1"
 }
 built() { out="$(bash "$SCRIPT" built "${1:-v6.2.0+r12}" "$WORK/in" "$WORK/out" 2>&1)"; rc=$?; }
 says() { printf '%s\n' "$out" | grep -c -F -- "$1"; }
@@ -45,9 +46,9 @@ fresh 6.2.0+r12
 built
 check "the exact set passes" 0 "$rc"
 check "and every package is copied flat, by name, and nothing else" \
-	"$( { printf 'podman_6.2.0+r12_amd64.deb\npodman_6.2.0+r12_arm64.deb\n'; rpm_names 6.2.0+r12; } | LC_ALL=C sort | paste -sd' ')" \
+	"$( { printf 'podman_6.2.0+r12_amd64.deb\npodman_6.2.0+r12_arm64.deb\n'; rpm_names 6.2.0+r12; pacman_names 6.2.0+r12; } | LC_ALL=C sort | paste -sd' ')" \
 	"$(cd "$WORK/out" && find . -type f -printf '%P\n' | LC_ALL=C sort | paste -sd' ')"
-check "which are the two .deb and the fourteen rpm packages of three distributions" 16 "$(find "$WORK/out" -type f | wc -l)"
+check "which are the two .deb, the fourteen rpm and the two Arch packages" 18 "$(find "$WORK/out" -type f | wc -l)"
 
 fresh 6.2.0
 built v6.2.0
@@ -160,6 +161,38 @@ fresh 6.2.0+r12
 GLYNDOR_DISTROS_FILE="$WORK/absent" bash "$SCRIPT" built v6.2.0+r12 "$WORK/in" "$WORK/out" > "$WORK/log" 2>&1; rc=$?
 check "packages that cannot be named are refused" "1 1" "$rc $(grep -c 'cannot be named' "$WORK/log")"
 
+# --- the Arch packages ---------------------------------------------------------------
+pkg=podman-6.2.0+r12-1-x86_64.pkg.tar.zst
+pkgd=podman-docker-6.2.0+r12-1-any.pkg.tar.zst
+fresh 6.2.0+r12
+rm "$WORK/in/pacman/$pkg"
+built
+check "one Arch package missing is refused, by name" "1 1" "$rc $(says "missing: pacman/$pkg f")"
+fresh 6.2.0+r12
+rm "$WORK/in/pacman/$pkgd"
+built
+check "the other Arch package missing is refused, by name" "1 1" "$rc $(says "missing: pacman/$pkgd f")"
+fresh 6.2.0+r12
+rm -r "$WORK/in/pacman"
+built
+check "no Arch packages at all are refused" 1 "$rc"
+fresh 6.2.0+r12
+echo x > "$WORK/in/pacman/podman-extra-6.2.0+r12-1-any.pkg.tar.zst"
+built
+check "an unexpected .pkg.tar.zst is refused, by name" "1 1" "$rc $(says 'not expected: pacman/podman-extra-6.2.0+r12-1-any.pkg.tar.zst f')"
+fresh 6.2.0+r12
+mv "$WORK/in/pacman/$pkg" "$WORK/in/pacman/podman-6.2.0+r11-1-x86_64.pkg.tar.zst"
+built
+check "an Arch package of the wrong version is refused, by name" "1 1" "$rc $(says 'not expected: pacman/podman-6.2.0+r11-1-x86_64.pkg.tar.zst f')"
+fresh 6.2.0+r12
+printf 'not a package\n' > "$WORK/in/pacman/$pkg"
+built
+check "an Arch package that does not start as one is refused" "1 1" "$rc $(says 'does not start with the lead of a pacman package')"
+fresh 6.2.0+r12
+truncate -s 301M "$WORK/in/pacman/$pkg"
+built
+check "an Arch package over the cap is refused" "1 1" "$rc $(says 'over the size cap')"
+
 # --- links and other types -----------------------------------------------------------
 fresh 6.2.0+r12
 rm "$WORK/in/deb-amd64/podman_6.2.0+r12_amd64.deb"
@@ -210,13 +243,14 @@ signed_dir() { # <mldsa true|false>
 		[ "$1" != true ] || head -c 3309 /dev/zero > "$WORK/sg/podman_6.2.0+r12_$a.deb.mldsa65.sig"
 	done
 	fake_rpms "$WORK/sg" 6.2.0+r12
+	fake_pacmans "$WORK/sg" 6.2.0+r12
 	printf 'release v6.2.0+r12\n' > "$WORK/sg/components.txt"
 	printf 'sums\n' > "$WORK/sg/SHA256SUMS"
 	local name
 	while IFS= read -r name; do
 		head -c 64 /dev/zero > "$WORK/sg/$name.sig"
-		[ "$1" != true ] || head -c 3309 /dev/zero > "$WORK/sg/$name.mldsa65.sig"
-	done <<< "$( { rpm_names 6.2.0+r12; printf 'components.txt\nSHA256SUMS\n'; } )"
+		if [ "$1" = true ] && [[ "$name" != *.pkg.tar.zst ]]; then head -c 3309 /dev/zero > "$WORK/sg/$name.mldsa65.sig"; fi
+	done <<< "$( { rpm_names 6.2.0+r12; pacman_names 6.2.0+r12; printf 'components.txt\nSHA256SUMS\n'; } )"
 }
 signed() { out="$(bash "$SCRIPT" signed v6.2.0+r12 "$WORK/sg" "$1" 2>&1)"; rc=$?; }
 signed_dir false; signed false
@@ -273,6 +307,20 @@ signed_dir false; head -c 4097 /dev/zero > "$WORK/sg/components.txt"; signed fal
 check "a components.txt over the cap is refused" "1 1" "$rc $(says 'components.txt is over the size cap')"
 signed_dir false; rm "$WORK/sg/components.txt"; ln -s podman_6.2.0+r12_amd64.deb.sig "$WORK/sg/components.txt"; signed false
 check "a link in place of components.txt is refused" "1" "$rc"
+
+# --- the Arch packages in the signed set ---------------------------------------------
+signed_dir false; rm "$WORK/sg/$pkg"; signed false
+check "an Arch package missing from the signed set is refused, by name" "1 1" "$rc $(says "missing: $pkg f")"
+signed_dir false; rm "$WORK/sg/$pkg.sig"; signed false
+check "an Arch package without its signature is refused, by name" "1 1" "$rc $(says "missing: $pkg.sig f")"
+signed_dir true; rm "$WORK/sg/$pkgd.sig"; signed true
+check "and one without its signature when the second is required" "1 1" "$rc $(says "missing: $pkgd.sig f")"
+signed_dir false; head -c 3309 /dev/zero > "$WORK/sg/$pkg.mldsa65.sig"; signed false
+check "an Arch package with an ML-DSA-65 signature is refused, by name" "1 1" "$rc $(says "not expected: $pkg.mldsa65.sig f")"
+signed_dir true; head -c 3309 /dev/zero > "$WORK/sg/$pkgd.mldsa65.sig"; signed true
+check "and so when the second signature is required of the others" "1 1" "$rc $(says "not expected: $pkgd.mldsa65.sig f")"
+signed_dir true; signed true
+check "the Arch packages carry no second signature, and the set with both passes" "0 0" "$rc $(find "$WORK/sg" -name '*.pkg.tar.zst.mldsa65.sig' | wc -l)"
 
 # --- usage -------------------------------------------------------------------------------
 bash "$SCRIPT" > /dev/null 2>&1; check "no arguments is a usage error" 2 "$?"

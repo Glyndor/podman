@@ -158,9 +158,9 @@ sed -i 's#bash scripts/quality/check-test-coverage.sh#scripts/quality/check-test
 check "a script called without bash is named" \
 	"tests.yml: test runs scripts/quality/check-test-coverage.sh without an interpreter" "$(violations interpreter "$BAD")"
 cp "$HERE"/.github/workflows/*.y*ml "$BAD/"
-sed -i 's#\$(bash scripts/build/recipe-id.sh)#$(scripts/build/recipe-id.sh)#' "$BAD/release.yml"
-check "so is one inside a command substitution" \
-	"release.yml: plan runs scripts/build/recipe-id.sh without an interpreter" "$(violations interpreter "$BAD")"
+sed -i 's#bash scripts/release/plan-step.sh#scripts/release/plan-step.sh#' "$BAD/release.yml"
+check "the plan step is named when it runs without an interpreter" \
+	"release.yml: plan runs scripts/release/plan-step.sh without an interpreter" "$(violations interpreter "$BAD")"
 
 # --- a watcher does not run on a pull request ------------------------------------
 check "the watchdog and the keyring watch do not trigger on a pull request" "" "$(violations watchers)"

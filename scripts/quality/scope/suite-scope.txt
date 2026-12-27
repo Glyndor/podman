@@ -160,6 +160,19 @@ tests/package/image-tags.test.sh
 tests/package/package-version.test.sh
 	scripts/package/**
 
+tests/package/pacman/build-pacman.test.sh
+	scripts/package/**
+
+tests/package/pacman/image-digest.test.sh
+	scripts/package/**
+
+tests/package/pacman/run-build.test.sh
+	scripts/**
+
+tests/package/verify/pacman-test.test.sh
+	scripts/package/**
+	scripts/verify/**
+
 tests/package/require-tools.test.sh
 	scripts/package/**
 
@@ -281,6 +294,21 @@ tests/release/release-signing-mldsa.test.sh
 	.github/scripts/**
 	tests/release/fixtures/**
 
+tests/release/pacman/digest.test.sh
+	scripts/release/**
+	scripts/package/**
+
+tests/release/pacman/names.test.sh
+	scripts/release/**
+	scripts/package/**
+
+tests/release/plan-step.test.sh
+	scripts/release/**
+	scripts/upstream/**
+	keyring/**
+	tests/lib/**
+	.github/scripts/release/**
+
 tests/release/rpm/collect.test.sh
 	scripts/release/**
 	scripts/package/**
@@ -303,6 +331,9 @@ tests/release/rpm/stage-built.test.sh
 	scripts/build/**
 	.github/scripts/release/**
 
+tests/release/release-notes.test.sh
+	scripts/release/**
+	.github/workflows/release.yml
 tests/release/release-signing.test.sh
 	.github/scripts/**
 
@@ -417,6 +448,11 @@ tests/workflows/build/reusable-build-rootless-steps.test.sh
 tests/workflows/build/reusable-build-upload-gate.test.sh
 	.github/workflows/**
 
+tests/workflows/build/reusable-pacman-wiring.test.sh
+	.github/workflows/**
+	scripts/release/**
+	scripts/package/**
+
 tests/workflows/build/reusable-rpm-wiring.test.sh
 	.github/workflows/**
 	scripts/release/**
@@ -479,6 +515,7 @@ tests/workflows/policy/workflow-policy.test.sh
 	.github/workflows/**
 	scripts/build/**
 	scripts/quality/**
+	scripts/release/plan-step.sh
 
 tests/workflows/policy/workflows-contract.test.sh
 	.github/workflows/keyring-watch.yml
@@ -532,6 +569,7 @@ tests/workflows/release/release-plan.test.sh
 	tests/lib/**
 	.github/scripts/release/**
 	keyring/**
+	scripts/release/plan-step.sh
 
 tests/workflows/release/release-publish.test.sh
 	.github/workflows/**
