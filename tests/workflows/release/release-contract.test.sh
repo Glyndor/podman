@@ -69,7 +69,7 @@ for key, value in sorted(job.get("with", {}).items()):
 PY
 }
 rpm_call() { job_call rpm "$@"; }
-pacman_call() { job_call pacman "$@"; }
+pacman_call() { job_call pacman; }
 check "the release builds the Arch packages with the shared workflow, as a release, from what the plan resolved, with no write" \
 	"./.github/workflows/reusable-pacman.yml \${{ true && true }} {'contents': 'read', 'actions': 'read'}" "$(pacman_call)"
 # The release takes the Arch packages from the job that built them, by the id and digest that job reports.
