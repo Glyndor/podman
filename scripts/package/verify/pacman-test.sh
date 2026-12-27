@@ -30,6 +30,15 @@ want="$version-1"
 
 # What this script runs on the machine has to be there before anything is installed on it.
 bash "$scripts/package/require-tools.sh" pacman "$here/test-tools.txt" || exit 1
+# The proof starts on a clean Arch: with a package of a container already installed, pacman asks what to remove
+# and answers no, and nothing installs. The image of the workflow is the clean stage of the Dockerfile for this reason.
+clean_image() {
+	local names found
+	names="$(pacman -Qq)" || return 1
+	found="$(grep -E 'containers-common|netavark|aardvark|podman|crun' <<< "$names")" || true
+	if [ -n "$found" ]; then echo "not a clean Arch, these packages are installed: $found" >&2; return 1; fi
+}
+clean_image || exit 1
 
 ls "$pkgs"/podman-"$version"-1-*.pkg.tar.zst > /dev/null 2>&1 || { echo "no podman package of $version in $pkgs" >&2; exit 1; }
 # The package of podman-docker is in the set when the build made it; it is proved beside podman then.
@@ -54,8 +63,6 @@ ENGINE_HELPERS=/usr/lib/podman
 CONFIG_SHORTNAMES=00-shortnames.conf
 # shellcheck source=engine-files.sh
 . "$here/engine-files.sh"
-# shellcheck source=runtime-checks.sh
-. "$here/runtime-checks.sh"
 failed=()
 check() { # <name> <command...>: run it, say how it went, and go on
 	local name="$1"
@@ -160,6 +167,18 @@ package_checks() { # what a user can see of the install, the same after a fresh 
 	check "every configuration file of the containers-common of the release is on disk" ships_config
 	check "the shortnames file is the one of Arch's containers-common, which ships it" shortnames_owner "/usr/share/containers/registries.conf.d/$CONFIG_SHORTNAMES"
 	check "newuidmap and newgidmap carry a setuid bit or a capability, which the rootless proofs need" restore_caps
+	runtime_checks
+}
+
+# The runtime checks run when runtime-checks.sh is sourced, after the checks above, so the install they prove is
+# the one of this pass. The file is sourced here and not at the top: before this point `check` does not exist.
+# runtime_checks_ran is set by its last line; when it is not, the checks did not run and the pass fails.
+runtime_checks() {
+	runtime_checks_ran=""
+	# shellcheck source=runtime-checks.sh
+	. "$here/runtime-checks.sh"
+	check "the runtime checks ran to their end" test "$runtime_checks_ran" = 1
+	if [ "$runtime_checks_ran" = 1 ]; then runtime_cleanup; fi
 }
 
 remove_all() { # <baseline file>: the removal leaves the packages, the files and the administrator's configuration as they were

@@ -28,7 +28,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$T/scripts/upstream/verify-tag.sh"
 SRC="$WORK/podman-src"
 git init -q "$SRC"
 git -C "$SRC" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m release
-git -C "$SRC" tag -a -m release v6.2.0
+git -C "$SRC" -c user.name=t -c user.email=t@example.invalid tag -a -m release v6.2.0
 NET="$WORK/netavark-src"; AARD="$WORK/aardvark-src"
 mkdir -p "$NET" "$AARD"
 

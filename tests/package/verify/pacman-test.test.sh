@@ -54,7 +54,7 @@ newuidmap() { :; }
 newgidmap() { :; }
 
 # The functions of the script, as they are written there.
-for f in packages same_version absent_arch altered shortnames_owner restore_caps enabled_units same_packages own_conf_stays check note; do
+for f in packages same_version absent_arch altered shortnames_owner restore_caps enabled_units same_packages own_conf_stays check note clean_image runtime_checks; do
 	awk -v f="$f" 'index($0, f "() {") == 1 { if ($0 ~ /}$/) { print; next } p = 1 } p { print } p && $0 == "}" { p = 0 }' "$SCRIPT"
 done > "$WORK/functions.sh"
 want="6.2.1+r8-1"
@@ -230,6 +230,45 @@ expect "check names the failed check" 0 "$?"
 grep -q '^ok    a check that passes$' "$WORK/check2"
 expect "check goes on after a failed one" 0 "$?"
 expect "check records the failed name" "a check that fails" "${failed[*]}"
+
+# clean_image: the proof starts with no container package installed, because pacman would ask what to remove. The
+# failing pacman runs in a subshell, so the stub above is still there for the cases after it.
+STUB_QQ="bash coreutils util-linux"
+clean_image > /dev/null 2>&1
+expect "clean_image passes on the packages of the clean stage" 0 "$?"
+STUB_QQ="bash coreutils containers-common netavark"
+clean_image > /dev/null 2>&1
+expect "clean_image fails with containers-common and netavark installed" 1 "$?"
+STUB_QQ="bash podman-docker"
+clean_image > /dev/null 2>&1
+expect "clean_image fails with podman-docker installed" 1 "$?"
+( pacman() { return 1; }; clean_image ) > /dev/null 2>&1
+expect "clean_image fails when pacman cannot list the packages" 1 "$?"
+
+# runtime_checks: the runtime checks are sourced after the checks of the install, and the pass fails when the sourced
+# file does not run to its end, so that silence is not a pass. runtime_cleanup is the file's own; it is recorded here.
+runtime_cleanup() { echo cleaned >> "$WORK/cleanup.log"; }
+here="$WORK/stand"
+mkdir -p "$here"
+failed=()
+rm -f "$WORK/cleanup.log"
+printf 'runtime_checks_ran=1\n' > "$here/runtime-checks.sh"
+runtime_checks > /dev/null
+expect "runtime_checks passes when the sourced file runs to its end" "" "${failed[*]}"
+expect "runtime_checks cleans up after the file ran" "cleaned" "$(cat "$WORK/cleanup.log")"
+failed=()
+rm -f "$WORK/cleanup.log"
+printf 'echo sourced\n' > "$here/runtime-checks.sh"
+runtime_checks > /dev/null 2>&1
+expect "runtime_checks names the file that did not run to its end" "the runtime checks ran to their end" "${failed[*]}"
+expect "runtime_checks does not clean up when the file did not run" "" "$(cat "$WORK/cleanup.log" 2> /dev/null)"
+
+# runtime-checks.sh sourced before check exists: its guard exits before any check or command of the file runs.
+RC="$HERE/scripts/package/verify/runtime-checks.sh"
+bash -c '. "$1"' _ "$RC" > /dev/null 2> "$WORK/early.err"
+expect "sourcing runtime-checks.sh before check is defined is refused" 1 "$?"
+grep -q 'check is not defined yet' "$WORK/early.err"
+expect "the refusal names the missing check" 0 "$?"
 
 echo
 echo "$pass passed, $fail failed"

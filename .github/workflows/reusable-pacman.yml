@@ -229,7 +229,7 @@ jobs:
           stamp="$(sudo podman image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$pulled")"
           snapshot="$(echo "${stamp%%.*}" | sed -E 's|^([0-9]{4})([0-9]{2})([0-9]{2})$|\1/\2/\3|')"
           [[ "$snapshot" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || { echo "no snapshot date in the image label: $stamp" >&2; exit 1; }
-          sudo podman build -q --build-arg "SNAPSHOT=$snapshot" -t localhost/pdarch-test scripts/package/images/arch
+          sudo podman build -q --target clean --build-arg "SNAPSHOT=$snapshot" -t localhost/pdarch-test scripts/package/images/arch
       - name: Install it with pacman on a clean Arch Linux and over Arch's own Podman, and run containers
         run: |
           pv="$(bash scripts/package/package-version.sh "$VERSION")"

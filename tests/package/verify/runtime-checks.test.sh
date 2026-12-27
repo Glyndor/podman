@@ -32,7 +32,7 @@ check "it defines nothing that runs on its own: no exit of its own" 0 "$(grep -c
 for user in rpm-test pacman-test; do
 	file="$HERE/scripts/package/verify/$user.sh"
 	[ -f "$file" ] || continue
-	check "$user.sh sources it" 1 "$(grep -c '^\. "\$here/runtime-checks.sh"' "$file")"
+	check "$user.sh sources it, once" 1 "$(grep -c '^[[:space:]]*\. "\$here/runtime-checks.sh"' "$file")"
 done
 
 # --- the wait for the last pasta, run with a clock the test moves: it says how long it really waited ---
