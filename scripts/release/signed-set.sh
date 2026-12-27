@@ -78,7 +78,7 @@ case "${1:-}" in
 			[[ "$value" =~ ^[A-Za-z0-9.+_-]+$ ]] || { echo "$name is '$value', not a tag or a digest: no record is written" >&2; exit 1; }
 		done
 		record_ids="$(ids_line)" || exit 1
-		recipe_package="$(bash "$here/scripts/build/recipe-id.sh" "$here/scripts/package")" \
+		recipe_package="$(bash "$here/scripts/release/recipe-package.sh")" \
 			|| { echo "the recipe of scripts/package cannot be read: no record is written" >&2; exit 1; }
 		printf 'release %s\npodman %s\nnetavark %s\naardvark-dns %s\nrecipe %s\n%s\nrecipe-package %s\n' \
 			"$tag" "$PODMAN" "$NETAVARK" "$AARDVARK" "$RECIPE" "$record_ids" "$recipe_package" > "$2" ;;

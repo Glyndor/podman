@@ -306,11 +306,17 @@ tests/release/pacman/names.test.sh
 	scripts/package/**
 
 tests/release/plan-step.test.sh
+	scripts/package/**
 	scripts/release/**
 	scripts/upstream/**
 	keyring/**
 	tests/lib/**
 	.github/scripts/release/**
+
+tests/release/recipe-package.test.sh
+	scripts/package/**
+	scripts/release/**
+	tests/lib/**
 
 tests/release/rpm/collect.test.sh
 	scripts/release/**
@@ -567,6 +573,8 @@ tests/workflows/release/release-contract.test.sh
 	tests/lib/**
 
 tests/workflows/release/release-plan.test.sh
+	scripts/package/**
+	scripts/release/**
 	.github/workflows/release.yml
 	scripts/upstream/**
 	tests/lib/**

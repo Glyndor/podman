@@ -21,6 +21,8 @@ on:
     branches: [main]
     paths:
       - "scripts/build/**"
+      - "scripts/package/**"
+      - "!scripts/package/verify/**"
       - "keyring/**"
       - ".github/workflows/release.yml"
       - ".github/workflows/reusable-build.yml"

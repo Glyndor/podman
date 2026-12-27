@@ -28,6 +28,11 @@ if step release.yml plan "name=Decide whether a new release is needed" "$P"; the
 	WS="$P/ws"
 	mkdir -p "$WS/scripts/upstream" "$WS/scripts/build" "$WS/scripts/release" "$P/bin"
 	cp "$HERE/scripts/release/plan-step.sh" "$WS/scripts/release/"
+	cp "$HERE/scripts/release/recipe-package.sh" "$WS/scripts/release/"
+	mkdir -p "$WS/scripts/package/verify"
+	printf 'build payload\n' > "$WS/scripts/package/build-payload.sh"
+	printf 'rpm test\n' > "$WS/scripts/package/verify/rpm-test.sh"
+	pk="$(bash "$WS/scripts/release/recipe-package.sh")"
 	cp "$HERE/scripts/upstream/read-released.sh" "$HERE/scripts/upstream/plan-release.sh" "$HERE/scripts/upstream/repo.sh" "$WS/scripts/upstream/"
 	cat > "$WS/scripts/upstream/latest-stable.sh" <<'SH'
 #!/bin/sh
@@ -90,6 +95,8 @@ GH
 	said() { sed -n "s/^$1=//p" "$P/out" | paste -sd' '; }
 	old='podman v6.1.0\nnetavark v2.1.0\naardvark-dns v2.1.3\nrecipe r1\n'
 	ed='components.txt\npodman_6.1.0_amd64.deb\npodman_6.1.0_amd64.deb.sig\n'
+	# A release that carries the files of every family this tree builds.
+	fam='components.txt\nx.rpm\ny.pkg.tar.zst\n'
 	# The records of these releases are signed, as read-released.sh asks, with keys made for the run.
 	# shellcheck source=tests/lib/signed-record.sh
 	. "$HERE/tests/lib/signed-record.sh"
@@ -111,21 +118,23 @@ GH
 	# Most runs build nothing. There the plan is what it was before the asset list
 	# existed: the same calls and the same outputs, so a list that cannot be read
 	# cannot turn a run red that had nothing to publish.
-	same='podman v6.2.0\nnetavark v2.1.0\naardvark-dns v2.1.3\nrecipe r1\n'
+	same="podman v6.2.0\nnetavark v2.1.0\naardvark-dns v2.1.3\nrecipe r1\nrecipe-package $pk\n"
 	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS_FAIL=1
-	check "nothing to build: the plan succeeds even when the asset list cannot be read" "0 false" "$rc $(said build)"
-	check "and it does not ask for the list" "release list|release download|release download" "$(paste -sd'|' "$P/gh.log")"
+	check "an asset list that cannot be read stops every run, even one with nothing to build" "1 " "$rc $(said build)"
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="$fam"
+	check "nothing to build: the plan succeeds when the newest release carries both families" "0 false" "$rc $(said build)"
+	check "and it reads the assets of the newest release" "release list|release download|release download|release view v6.2.0" "$(paste -sd'|' "$P/gh.log")"
 	check "and hands on what it always did, and nothing about the signature" \
 		"sha build dry_run version podman netavark aardvark recipe podman_sha netavark_sha aardvark_sha" "$(sed 's/=.*//' "$P/out" | paste -sd' ')"
 	# A rehearsal builds whether or not something is new, under a version no release can have.
-	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="$ed" DRY_RUN=true
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="$fam" DRY_RUN=true
 	check "a rehearsal with nothing new builds, under the revision no release has, and says it is one" \
 		"0 true v6.2.0+r999 true 6.2.0+r999" "$rc $(said build) $(said tag) $(said dry_run) $(said version)"
 	plan LATEST=v6.1.0 TAGS=v6.1.0 COMPONENTS="$old" ASSETS="$ed" DRY_RUN=true
 	check "a rehearsal when a release is due keeps the tag that release would have" "0 true v6.2.0 true" "$rc $(said build) $(said tag) $(said dry_run)"
-	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" DRY_RUN=false
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="$fam" DRY_RUN=false
 	check "no rehearsal, nothing new: nothing is built, and it says it is not a rehearsal" "0 false false" "$rc $(said build) $(said dry_run)"
-	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same"
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="$fam"
 	check "a run with no dry_run set says false" "false" "$(said dry_run)"
 	# The list of tags is read through a pipeline, and a query that fails must not read as a repository with
 	# no tags: that would let the plan pick a name that is taken. The shell is the one the workflow gives the
