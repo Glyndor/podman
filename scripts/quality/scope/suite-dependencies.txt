@@ -65,6 +65,7 @@ tests/quality/check-commit-identity.test.sh -
 tests/quality/check-folder-size.test.sh -
 tests/quality/check-mutation-coverage.test.sh -
 tests/quality/check-secrets.test.sh -
+tests/quality/check-secrets-history.test.sh -
 tests/quality/check-test-coverage.test.sh -
 tests/quality/lint/no-deprecation-notices.test.sh -
 tests/quality/mutation-scope.test.sh -
@@ -85,6 +86,7 @@ tests/release/release-signing.test.sh -
 tests/release/pacman/digest.test.sh -
 tests/release/pacman/names.test.sh -
 tests/release/plan-step.test.sh -
+tests/release/recipe-package.test.sh -
 tests/release/rpm/collect.test.sh -
 tests/release/rpm/legs.test.sh -
 tests/release/rpm/names.test.sh -

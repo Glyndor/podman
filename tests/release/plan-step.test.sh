@@ -36,6 +36,13 @@ case "$1" in
 esac
 SH
 	printf '#!/bin/sh\necho r1\n' > "$WS/scripts/build/recipe-id.sh"
+	# The package recipe is the real script, over a package tree of its own: the tests below change
+	# a file of it and of its verify/ and see what the plan does.
+	cp "$HERE/scripts/release/recipe-package.sh" "$WS/scripts/release/"
+	mkdir -p "$WS/scripts/package/verify"
+	printf 'build payload\n' > "$WS/scripts/package/build-payload.sh"
+	printf 'rpm test\n' > "$WS/scripts/package/verify/rpm-test.sh"
+	pk="$(bash "$WS/scripts/release/recipe-package.sh")"
 	# git: the checkout is at $FAKE_HEAD (default $GITHUB_SHA); the tags of the repository come from
 	# $TAGS; an upstream tag is annotated, and its commit is c0ffee-<component>, unless the component
 	# is named in $LIGHTWEIGHT, which has no peeled ref.
@@ -71,7 +78,7 @@ case "$1 $2" in
 			shift
 		done
 		exit 1 ;;
-	"release view") printf '%b' "${ASSETS:-}" ;;
+	"release view") printf '%b' "${ASSETS-${FAMILIES:-}}" ;;
 	*) exit 1 ;;
 esac
 GH
@@ -80,12 +87,14 @@ GH
 		rm -rf "$P/rt"; mkdir "$P/rt"; : > "$P/out"
 		run_step "$P" "$WS" PATH="$P/bin:$PATH" RUNNER_TEMP="$P/rt" GITHUB_OUTPUT="$P/out" \
 			GITHUB_SHA=0123456789abcdef0123456789abcdef01234567 GH_TOKEN=a-token GH_REPO=owner/repo \
-			REPO_SRC="$HERE" KEYS="$P/keys" RELEASE_VERIFY_PYTHON="$(command -v python3)" "$@"
+			REPO_SRC="$HERE" KEYS="$P/keys" RELEASE_VERIFY_PYTHON="$(command -v python3)" FAMILIES="$fam" "$@"
 	}
 	said() { sed -n "s/^$1=//p" "$P/out" | paste -sd' '; }
 	ed='components.txt\npodman_6.1.0_amd64.deb\npodman_6.1.0_amd64.deb.sig\n'
 	old='podman v6.1.0\nnetavark v2.1.0\naardvark-dns v2.1.3\nrecipe r1\n'
-	same='podman v6.2.0\nnetavark v2.1.0\naardvark-dns v2.1.3\nrecipe r1\n'
+	same="podman v6.2.0\nnetavark v2.1.0\naardvark-dns v2.1.3\nrecipe r1\nrecipe-package $pk\n"
+	# The files of a release: its components.txt and, for each family this tree builds, a package.
+	fam='components.txt\nx.rpm\ny.pkg.tar.zst\n'
 	# shellcheck source=tests/lib/signed-record.sh
 	. "$HERE/tests/lib/signed-record.sh"
 	signing_repo "$HERE" "$WS" "$P/keys"
@@ -145,7 +154,7 @@ GH
 	check "dry_run is false when the variable is unset" "false" "$(said dry_run)"
 
 	# A rehearsal builds under the revision no release has, and says it is one.
-	plan DRY_RUN=true LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="$ed"
+	plan DRY_RUN=true LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="$fam"
 	check "a rehearsal with nothing new builds under the revision no release has" \
 		"0 true v6.2.0+r999 6.2.0+r999 true" "$rc $(said build) $(said tag) $(said version) $(said dry_run)"
 	plan DRY_RUN=true LATEST=v6.1.0 TAGS=v6.1.0 COMPONENTS="$old" ASSETS="$ed"
@@ -153,6 +162,31 @@ GH
 		"$rc $(said build) $(said tag) $(said dry_run)"
 	plan DRY_RUN=false LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same"
 	check "DRY_RUN=false is not a rehearsal" "0 false" "$rc $(said dry_run)"
+
+	# The packages: the record carries the id of how they are made, and the release has the files
+	# of each family. A change to a package builds; a change to its verify/ tests does not.
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same"
+	check "the same recipe and package recipe, with both families: nothing" "0 false" "$rc $(said build)"
+	cp "$WS/scripts/package/verify/rpm-test.sh" "$P/rpm-test.orig"
+	printf 'rpm test, changed\n' > "$WS/scripts/package/verify/rpm-test.sh"
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same"
+	check "only verify/ changed: nothing" "0 false" "$rc $(said build)"
+	cp "$P/rpm-test.orig" "$WS/scripts/package/verify/rpm-test.sh"
+	cp "$WS/scripts/package/build-payload.sh" "$P/payload.orig"
+	printf 'build payload, changed\n' > "$WS/scripts/package/build-payload.sh"
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same"
+	check "a package file changed: the next revision" "0 true v6.2.0+r2" "$rc $(said build) $(said tag)"
+	cp "$P/payload.orig" "$WS/scripts/package/build-payload.sh"
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same" ASSETS="components.txt\nx.rpm\n"
+	check "the release has no .pkg.tar.zst: the next revision" "0 true v6.2.0+r2" "$rc $(said build) $(said tag)"
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="podman v6.2.0\nnetavark v2.1.0\naardvark-dns v2.1.3\nrecipe r1\n"
+	check "a record without a recipe-package line builds once: the next revision" "0 true v6.2.0+r2" \
+		"$rc $(said build) $(said tag)"
+	# Without the package tree there is no id to write: the step stops, and writes no build.
+	mv "$WS/scripts/package" "$P/package.orig"
+	plan LATEST=v6.2.0 TAGS=v6.2.0 COMPONENTS="$same"
+	check "a package recipe that cannot be read stops the plan, and nothing is built" "1 " "$rc $(said build)"
+	mv "$P/package.orig" "$WS/scripts/package"
 else
 	fail=$((fail + 1)); echo "FAIL  release.yml: cannot find the plan step"
 fi

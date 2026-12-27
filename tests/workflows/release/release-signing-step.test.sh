@@ -124,7 +124,7 @@ PY
 		check "$state anchor, no secret: every one of them, by name" "$(signed_names 6.2.0 | sed "s#^#$S/rt/stage/#")" \
 			"$(sed -n 's#^-I [^ ]*/sign\.py ##p' "$S/calls")"
 		check "$state anchor, no secret: the record is verified too" "1" "$(calls "$(verify_line "$S/rt/stage/components.txt")")"
-		check "$state anchor, no secret: the record is the one of this release and these components" "release v6.2.0|podman v6.2.0|netavark v2.1.0|aardvark-dns v2.1.3|recipe r1|ids $(bash "$HERE/scripts/package/distros.sh" ids rpm | paste -sd' ')|recipe-package $(bash "$HERE/scripts/build/recipe-id.sh" "$HERE/scripts/package")" "$(paste -sd'|' "$S/rt/stage/components.txt")"
+		check "$state anchor, no secret: the record is the one of this release and these components" "release v6.2.0|podman v6.2.0|netavark v2.1.0|aardvark-dns v2.1.3|recipe r1|ids $(bash "$HERE/scripts/package/distros.sh" ids rpm | paste -sd' ')|recipe-package $(bash "$HERE/scripts/release/recipe-package.sh")" "$(paste -sd'|' "$S/rt/stage/components.txt")"
 		check "$state anchor, no secret: the list of hashes names every package and the record" "19 0" \
 			"$(grep -c . "$S/rt/stage/SHA256SUMS") $(cd "$S/rt/stage" && sha256sum --strict -c SHA256SUMS > /dev/null 2>&1; echo "$?")"
 	done

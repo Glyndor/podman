@@ -118,6 +118,34 @@ check "and one read back with a stale component is, as the next revision" "build
 	"$("$SCRIPT" "$fresh" "$WORK/read" "$WORK/t-r2" | paste -sd' ')"
 
 
+# The packages. The release record carries the id of how they are made (recipe-package), and
+# the asset list says which families the release has. A change to either builds once, under
+# the next revision, as a changed component does; with both unchanged and both families there,
+# nothing is built.
+fam() { # <file> <recipe> <recipe-package>: the components of a release, with its package ids
+	printf 'podman v6.2.0\nnetavark v2.1.0\naardvark-dns v2.1.0\nrecipe %s\n' "$2" > "$1"
+	[ -z "$3" ] || printf 'recipe-package %s\n' "$3" >> "$1"
+}
+fam "$WORK/fam-fresh" r1 p1; fam "$WORK/fam-same" r1 p1
+fam "$WORK/fam-old-package" r1 p0; fam "$WORK/fam-old-recipe" r0 p1; fam "$WORK/fam-no-line" r1 ""
+printf 'components.txt\nx.rpm\ny.pkg.tar.zst\n' > "$WORK/both"
+printf 'components.txt\nx.rpm\n' > "$WORK/rpm-only"
+printf 'components.txt\ny.pkg.tar.zst\n' > "$WORK/pkg-only"
+check "same recipe and same package recipe, both families: nothing" "build=false" \
+	"$("$SCRIPT" "$WORK/fam-fresh" "$WORK/fam-same" "$WORK/t1" "$WORK/both")"
+check "the package recipe changed: the next revision" "build=true tag=v6.2.0+r2" \
+	"$("$SCRIPT" "$WORK/fam-fresh" "$WORK/fam-old-package" "$WORK/t1" "$WORK/both" | paste -sd' ')"
+check "the recipe changed, the package recipe did not: the next revision" "build=true tag=v6.2.0+r2" \
+	"$("$SCRIPT" "$WORK/fam-fresh" "$WORK/fam-old-recipe" "$WORK/t1" "$WORK/both" | paste -sd' ')"
+check "a record without a recipe-package line (an older release) builds once" "build=true tag=v6.2.0+r2" \
+	"$("$SCRIPT" "$WORK/fam-fresh" "$WORK/fam-no-line" "$WORK/t1" "$WORK/both" | paste -sd' ')"
+check "the release has no .pkg.tar.zst: the next revision" "build=true tag=v6.2.0+r2" \
+	"$("$SCRIPT" "$WORK/fam-fresh" "$WORK/fam-same" "$WORK/t1" "$WORK/rpm-only" | paste -sd' ')"
+check "the release has no .rpm: the next revision" "build=true tag=v6.2.0+r2" \
+	"$("$SCRIPT" "$WORK/fam-fresh" "$WORK/fam-same" "$WORK/t1" "$WORK/pkg-only" | paste -sd' ')"
+check "without an asset list the families are not judged" "build=false" \
+	"$("$SCRIPT" "$WORK/fam-fresh" "$WORK/fam-same" "$WORK/t1")"
+
 printf 'netavark v2.1.0\n' > "$WORK/nopodman"
 "$SCRIPT" "$WORK/nopodman" "$WORK/none" "$WORK/none" >/dev/null 2>&1; check "no podman line fails" 1 "$?"
 
