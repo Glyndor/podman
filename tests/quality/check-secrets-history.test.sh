@@ -114,6 +114,25 @@ check "a range that cannot be listed fails" 1 "$rc"
 check "...and says it could not be listed" 1 "$(printf '%s' "$out" | grep -c 'could not list')"
 check "...and does not report a clean scan" 0 "$(printf '%s' "$out" | grep -c 'no credential-shaped lines added')"
 
+# A range whose changed files git cannot name: the name list fails and the scan must refuse,
+# not pass a range it has read nothing of. The shim fails only the name list.
+fresh
+printf 'plain two\n' > "$repo/plain2.txt"; gitc add -A; gitc commit -q -m "plain two"
+REAL_GIT="$(command -v git)"
+mkdir -p "$WORK/unnamed"
+cat > "$WORK/unnamed/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+	if [ "\$a" = --name-only ]; then echo "fatal: simulated failure to name the files" >&2; exit 1; fi
+done
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$WORK/unnamed/git"
+out="$(cd "$repo" && PATH="$WORK/unnamed:$PATH" "$SCRIPT" "$base" HEAD 2>&1)"; rc=$?
+check "a range whose files cannot be named fails" 1 "$rc"
+check "...and says the diff could not be taken" 1 "$(printf '%s' "$out" | grep -c 'could not take the diff')"
+check "...and does not report a clean scan" 0 "$(printf '%s' "$out" | grep -c 'no credential-shaped lines added')"
+
 fresh
 echo
 echo "$pass passed, $fail failed"
