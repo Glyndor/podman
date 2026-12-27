@@ -166,7 +166,7 @@ broke "a gathering that runs whatever the legs ended as is named" reusable-rpm.y
 ' "the gathering does not require every leg to succeed"
 broke "a download of the legs that merges them is named" reusable-rpm.yml '          merge-multiple: false' '          merge-multiple: true' "the gathering does not download the legs by id"
 broke "a download that ignores another digest is named" reusable-rpm.yml '          digest-mismatch: error' '          digest-mismatch: warn' "the gathering does not download the legs by id"
-broke "a release that gathers a check's packages is named" release.yml '      upload: ${{ true && true }}
+broke "a release that gathers a check's packages is named" release.yml '      upload: ${{ true && true }}  # rpm
 
   # The Arch packages of the release' '      upload: false
 

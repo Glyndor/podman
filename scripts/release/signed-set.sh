@@ -112,12 +112,12 @@ case "${1:-}" in
 			if is_pacman "$name"; then
 				[ ! -e "$file.mldsa65.sig" ] || { echo "the second signature of $name is not expected: an Arch package has the Ed25519 signature only" >&2; exit 1; }
 				"$py" -I "$here/.github/scripts/release/verify-sig.py" "$file" "$file.sig" "$ed25519" < /dev/null \
-					|| { echo "the signature of ${file##*/} does not verify" >&2; exit 1; }
+					|| { echo "the Ed25519 signature of the Arch package ${file##*/} does not verify" >&2; exit 1; }
 				continue
 			fi
 			"$py" -I "$here/.github/scripts/release/verify-sig.py" "$file" "$file.sig" "$ed25519" \
 				--mldsa-sig "$file.mldsa65.sig" --mldsa-keys "$mldsa" "${required[@]}" < /dev/null \
-				|| { echo "the signature of ${file##*/} does not verify" >&2; exit 1; }
+				|| { echo "the Ed25519 and ML-DSA-65 signatures of ${file##*/} do not verify" >&2; exit 1; }
 		done <<< "$listed"
 		if [ "$(grep -c "^release " "$dir/components.txt")" != 1 ] || ! grep -qxF "release $tag" "$dir/components.txt"; then
 			echo "components.txt does not name the release $tag, once" >&2

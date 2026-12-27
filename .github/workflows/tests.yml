@@ -117,6 +117,17 @@ jobs:
           venv="$RUNNER_TEMP/mldsa-venv"
           python3 -m venv "$venv"
           "$venv/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/scripts/release/sign-requirements.txt
+      - name: Install bsdtar for the pacman packer suite
+        run: |
+          set -euo pipefail
+          # bsdtar is the packer's only archive tool and the runner image does not
+          # ship it: libarchive-tools is the Debian package that provides it. zstd
+          # is the compressor the packer's suite calls. The index is refreshed first
+          # so the runner's archive is not a stale one.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libarchive-tools zstd
+          bsdtar --version
+          zstd --version
       - name: suites
         run: |
           set -euo pipefail

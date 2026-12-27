@@ -115,20 +115,27 @@ verify() { out="$(bash "$SCRIPT" verify "$set_dir" "$WORK/keys/ed25519.b64" "$WO
 signed; verify
 check "a set signed with the release key verifies" 0 "$rc"
 signed "$WORK/other/ed25519.seed"; verify
-check "a set signed with another key is refused" "1 1" "$rc $(says 'does not verify')"
+check "a set signed with another key is refused" "1 1" "$rc $(says 'the Ed25519 and ML-DSA-65 signatures of podman_6.2.0+r3_amd64.deb do not verify')"
 check "and its hashes are the ones sha256sum checks, one for every file but itself" "0 19" \
 	"$(cd "$set_dir" && sha256sum --strict -c SHA256SUMS > /dev/null 2>&1; echo "$?") $(grep -c . "$set_dir/SHA256SUMS")"
 rpm=podman-6.2.0+r3-3.glyndor.el9.aarch64.rpm
 pkg=podman-6.2.0+r3-1-x86_64.pkg.tar.zst
 pkgd=podman-docker-6.2.0+r3-1-any.pkg.tar.zst
+# the refusal of each file names it: an Arch package has the Ed25519 signature only, the others have both
+refusal_of() {
+	case "$1" in
+	*.pkg.tar.zst) echo "the Ed25519 signature of the Arch package $1 does not verify" ;;
+	*) echo "the Ed25519 and ML-DSA-65 signatures of $1 do not verify" ;;
+	esac
+}
 for f in podman_6.2.0+r3_amd64.deb podman_6.2.0+r3_arm64.deb "$rpm" "$pkg" "$pkgd" components.txt SHA256SUMS; do
 	signed; printf 'x\n' >> "$set_dir/$f"; verify
-	check "$f changed after it was signed is refused, by name" "1 1" "$rc $(says "the signature of $f does not verify")"
+	check "$f changed after it was signed is refused, by name" "1 1" "$rc $(says "$(refusal_of "$f")")"
 	signed; rm "$set_dir/$f.sig"; verify
 	check "$f with no signature is refused" 1 "$rc"
 done
 signed; verify true
-check "a second signature that is required and absent is refused" "1 1" "$rc $(says 'does not verify')"
+check "a second signature that is required and absent is refused" "1 1" "$rc $(says 'the Ed25519 and ML-DSA-65 signatures of podman_6.2.0+r3_amd64.deb do not verify')"
 # A list of hashes that is signed and still not the one of the files: a line short, a line of more, a hash of another file.
 for change in '1d' '$a 0000000000000000000000000000000000000000000000000000000000000000  extra' '1s/^[0-9a-f]\{4\}/ffff/'; do
 	signed; sed -i "$change" "$set_dir/SHA256SUMS"; sign_file "$set_dir/SHA256SUMS"; verify
@@ -139,7 +146,7 @@ check "a signed set that lacks a package is refused" 1 "$rc"
 out="$(bash "$SCRIPT" sums "$set_dir" 2>&1)"; rc=$?
 check "and no list of hashes is written over it" "1 1" "$rc $(says 'is not written without every file')"
 signed; rm "$set_dir/$pkg"; verify
-check "a signed set that lacks an Arch package is refused, by name" "1 1" "$rc $(says "the signature of $pkg does not verify")"
+check "a signed set that lacks an Arch package is refused, by name" "1 1" "$rc $(says "$(refusal_of "$pkg")")"
 signed; printf 'x\n' > "$set_dir/$pkgd.mldsa65.sig"; verify
 check "an Arch package with a second signature is refused, by name" "1 1" "$rc $(says "the second signature of $pkgd is not expected")"
 signed; rm "$set_dir/SHA256SUMS"; chmod 000 "$set_dir/$rpm"

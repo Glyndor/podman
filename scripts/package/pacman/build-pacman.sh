@@ -89,7 +89,7 @@ allowed() {
 	for pat in "$@"; do
 		matches "$rel" "$kind" "$pat" && return 0
 	done
-	return 1
+	return 1 # no pattern of the list allows the path
 }
 
 # normalize <relative path>: collapses . and .. ; fails if the path leaves the package root

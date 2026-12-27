@@ -83,17 +83,17 @@ PY
 check "the release builds the rpm packages with the shared workflow, as a release, from what the plan resolved, with no write" \
 	"./.github/workflows/reusable-rpm.yml \${{ true && true }} {'contents': 'read', 'actions': 'read'}" "$(rpm_call)"
 # The anchors end at the Arch job's comment, so that they name the rpm job and not the one after it.
-sabotage release.yml "      upload: \${{ true && true }}
+sabotage release.yml "      upload: \${{ true && true }}  # rpm
 
   # The Arch packages of the release" "      upload: false
 
   # The Arch packages of the release" "$BAD" >/dev/null 2>&1
 check "packages made as a check are named" "./.github/workflows/reusable-rpm.yml False {'contents': 'read', 'actions': 'read'}" "$(rpm_call "$BAD")"
 sabotage release.yml "      aardvark_sha: \${{ needs.plan.outputs.aardvark_sha }}
-      upload: \${{ true && true }}
+      upload: \${{ true && true }}  # rpm
 
   # The Arch packages of the release" "      aardvark_sha: \${{ needs.plan.outputs.podman_sha }}
-      upload: \${{ true && true }}
+      upload: \${{ true && true }}  # rpm
 
   # The Arch packages of the release" "$BAD" >/dev/null 2>&1
 check "packages built from another commit than the plan resolved are named" \

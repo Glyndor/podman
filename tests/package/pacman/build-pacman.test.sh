@@ -4,23 +4,16 @@
 # packages is exactly the one declared, the members are the ones the channel admits and no more, no
 # .INSTALL is shipped, two packings of the same payload are byte-equal, and a version that is not
 # X.Y.Z+rR, a payload under /etc/containers, /usr/share/containers or /usr/libexec, and a payload
-# without netavark are refused. The packer needs bsdtar and zstd, which are in the build image: when
-# they are not on this machine the test runs itself inside that image. PACKER overrides the script
-# under test (used to show that each test fails when its rule is removed).
+# without netavark are refused. The packer needs bsdtar, which the workflow installs from
+# libarchive-tools before the suites run; without it the suite fails at once and names the package.
+# PACKER overrides the script under test (used to show that each test fails when its rule is removed).
 set -u
 
 HERE="$(cd "$(dirname "$0")/../../.." && pwd)"
-IMAGE="localhost/pdarch-build:dev"
 
-if ! command -v bsdtar > /dev/null 2>&1 || ! command -v zstd > /dev/null 2>&1; then
-	mounts=(-v "$HERE:/repo:ro")
-	inner=/repo/tests/package/pacman/build-pacman.test.sh
-	if [ -n "${PACKER:-}" ]; then
-		mounts+=(-v "$(dirname "$PACKER"):/override:ro")
-		inner_packer="/override/$(basename "$PACKER")"
-	fi
-	exec podman run --rm --name "pdarch-test-$$" --memory 8g "${mounts[@]}" \
-		${inner_packer:+-e PACKER=$inner_packer} "$IMAGE" bash "$inner"
+if ! command -v bsdtar > /dev/null 2>&1; then
+	echo "bsdtar is missing: install the libarchive-tools package" >&2
+	exit 1
 fi
 
 SCRIPT="${PACKER:-$HERE/scripts/package/pacman/build-pacman.sh}"

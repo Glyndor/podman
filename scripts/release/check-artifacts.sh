@@ -66,12 +66,22 @@ is_pacman() { [[ "$1" == *.pkg.tar.zst ]]; }
 
 size_of() { stat -c %s -- "$1"; }
 
+# rpm_names: sets rpms, the rpm packages of the release, or refuses
+rpm_names() {
+	rpms="$(bash "$here/rpm/names.sh" release "$version")" || { echo "the rpm packages of $tag cannot be named" >&2; exit 1; }
+}
+
+# pacman_names: sets pkgs, the Arch packages of the release, or refuses
+pacman_names() {
+	pkgs="$(bash "$here/pacman/names.sh" release "$version")" || { echo "the Arch packages of $tag cannot be named" >&2; exit 1; }
+}
+
 case "$mode" in
 	built)
 		[ "$#" -eq 4 ] || { echo "usage: check-artifacts.sh built <tag> <in-dir> <out-dir>" >&2; exit 2; }
 		out="$4"
-		rpms="$(bash "$here/rpm/names.sh" release "$version")" || { echo "the rpm packages of $tag cannot be named" >&2; exit 1; }
-		pkgs="$(bash "$here/pacman/names.sh" release "$version")" || { echo "the Arch packages of $tag cannot be named" >&2; exit 1; }
+		rpm_names
+		pacman_names
 		want="rpm d"$'\n'"pacman d"$'\n'
 		for a in "${archs[@]}"; do
 			want+="deb-$a d"$'\n'"deb-$a/podman_${version}_$a.deb f"$'\n'

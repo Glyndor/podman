@@ -32,14 +32,16 @@ git -C "$SRC" tag -a -m release v6.2.0
 NET="$WORK/netavark-src"; AARD="$WORK/aardvark-src"
 mkdir -p "$NET" "$AARD"
 
-# podman stub: records every call; pull prints an id, inspect prints a date label, the rest succeed.
+# podman stub: records every call; pull prints an id, inspect prints the version label that the
+# test wrote to label (20260101.0 unless a case says otherwise), the rest succeed.
 LOG="$WORK/podman.log"
+echo 20260101.0 > "$WORK/label"
 cat > "$WORK/bin/podman" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$LOG"
 case "\$1" in
 	pull) echo sha256:0000 ;;
-	image) echo 20260101.0 ;;
+	image) cat "$WORK/label" ;;
 esac
 exit 0
 STUB
@@ -83,6 +85,35 @@ if [ "$RC" -ne 0 ] && [ ! -e "$LOG" ] && grep -q 'a revision starts at 1' "$WORK
 	ok "6.2.0+r0 is refused before podman is called"
 else
 	no "6.2.0+r0 is refused before podman is called (rc $RC)"; cat "$WORK/stderr"; cat "$LOG" 2>/dev/null
+fi
+
+# an image label without a date is refused before the image is built.
+echo "latest" > "$WORK/label"
+run_case 6.2.0
+if [ "$RC" -ne 0 ] && ! grep -q '^build ' "$LOG" 2>/dev/null && grep -q 'no snapshot date in the image label: latest' "$WORK/stderr"; then
+	ok "an image label without a date is refused before the image is built"
+else
+	no "an image label without a date is refused before the image is built (rc $RC)"; cat "$WORK/stderr"; cat "$LOG" 2>/dev/null
+fi
+echo 20260101.0 > "$WORK/label"
+
+# Inside the container the script reads the short names from containers-common and builds from
+# /src and /build, which the host does not have: the copy uses folders of the test instead. A
+# pacman that lists no files for containers-common gives no 00-shortnames.conf, and the build is
+# refused before build-payload.sh runs.
+I="$WORK/inside"
+mkdir -p "$I/src/podman" "$I/src/netavark" "$I/src/aardvark" "$WORK/home" "$WORK/inside-bin"
+sed -e "s|^\([[:space:]]*\)work=/build\$|\1work=$I/build|" -e "/cp -a \/src\//s| /src/| $I/src/|g" \
+	"$HERE/scripts/package/pacman/run-build.sh" > "$I/run-build.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/inside-bin/pacman"
+chmod +x "$WORK/inside-bin/pacman"
+RC=0
+env HOME="$WORK/home" PDARCH_INSIDE=1 PATH="$WORK/inside-bin:$PATH" \
+	bash "$I/run-build.sh" "" 6.2.0+r1 "$WORK/out" > "$WORK/stdout" 2> "$WORK/stderr" || RC=$?
+if [ "$RC" -ne 0 ] && grep -q 'containers-common ships no 00-shortnames.conf' "$WORK/stderr"; then
+	ok "a containers-common without 00-shortnames.conf is refused before the payload is built"
+else
+	no "a containers-common without 00-shortnames.conf is refused before the payload is built (rc $RC)"; cat "$WORK/stderr"
 fi
 
 echo "$pass passed, $fail failed"

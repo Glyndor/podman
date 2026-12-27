@@ -131,7 +131,7 @@ jobs:
       podman_sha: ${{ needs.plan.outputs.podman_sha }}
       netavark_sha: ${{ needs.plan.outputs.netavark_sha }}
       aardvark_sha: ${{ needs.plan.outputs.aardvark_sha }}
-      upload: false
+      upload: false  # rpm
 
   pacman:
     name: pacman
@@ -150,7 +150,7 @@ jobs:
       podman_sha: ${{ needs.plan.outputs.podman_sha }}
       netavark_sha: ${{ needs.plan.outputs.netavark_sha }}
       aardvark_sha: ${{ needs.plan.outputs.aardvark_sha }}
-      upload: false
+      upload: false  # pacman
 
   gate:
     name: packages build

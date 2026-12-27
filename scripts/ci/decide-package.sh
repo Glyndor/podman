@@ -47,7 +47,7 @@ rpm_path() {
 			| scripts/ci/decide-package.sh)
 			return 0 ;;
 	esac
-	return 1
+	return 1 # not an rpm path: the file does not feed the rpm build
 }
 
 pacman_path() {
@@ -62,7 +62,7 @@ pacman_path() {
 			| scripts/ci/decide-package.sh)
 			return 0 ;;
 	esac
-	return 1
+	return 1 # not a pacman path: the file does not feed the pacman build
 }
 
 list="$(cat 2>/dev/null)" || { echo true; exit 0; }
