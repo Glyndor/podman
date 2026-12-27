@@ -313,6 +313,11 @@ tests/release/plan-step.test.sh
 	tests/lib/**
 	.github/scripts/release/**
 
+tests/release/recipe-package.test.sh
+	scripts/package/**
+	scripts/release/**
+	tests/lib/**
+
 tests/release/rpm/collect.test.sh
 	scripts/release/**
 	scripts/package/**

@@ -43,4 +43,3 @@ scripts/quality/check-secrets.sh	could not read the parents of $sha	no suite mak
 scripts/quality/check-secrets.sh	could not read the message of $sha	no suite makes git show fail on a commit message, so no case reaches it; to be catalogued with such a case
 scripts/quality/check-secrets.sh	candidates="$(grep -aE	the grep failure of the header search: no suite makes grep fail on the scanner own records, so no case reaches it; to be catalogued with a case that does
 scripts/quality/check-secrets.sh	recs="$(P="$path"	the awk over the scanner own records file fails only if awk fails, which no suite causes; to be catalogued with a case that does
-scripts/release/recipe-package.sh	[ -d "$dir" ] || { echo "no such directory: $dir" >&2; exit 2; }	equivalent: every caller (signed-set.sh, plan-step.sh) stops on the exit status alone, which is nonzero with the mutant too (pipefail on the failed cd); the code 2 and the message are diagnostics only
