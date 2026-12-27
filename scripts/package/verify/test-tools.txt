@@ -4,7 +4,7 @@
 # pacman-test.sh refuse to start, naming what is missing, before they install anything.
 #
 # runuser starts the commands of the unprivileged user (util-linux); useradd, newuidmap and newgidmap make that
-# user and map its ids (shadow); getcap reads the capabilities newuidmap may carry in place of the setuid bit
+# user and map its ids (shadow); getcap and setcap read and give the capabilities newuidmap may carry in place of the setuid bit
 # (libcap); curl asks the Podman API of that user for the stop of a container; the others are what the scripts
 # call on the way.
 runuser
@@ -12,6 +12,7 @@ useradd
 newuidmap
 newgidmap
 getcap
+setcap
 curl
 install
 seq

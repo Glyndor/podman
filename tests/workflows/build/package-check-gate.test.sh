@@ -34,17 +34,19 @@ if gate.get("name") != "packages build":
     print(f"the gate is named {gate.get('name')!r}, and the ruleset requires 'packages build'")
 if str(gate.get("if", "")).strip() != "always()":
     print("the gate does not run whatever its needs ended as")
-if sorted(gate.get("needs") or []) != ["decide", "package", "plan"]:
-    print(f"the gate needs {gate.get('needs')}, not decide, plan and package")
+if sorted(gate.get("needs") or []) != ["decide", "package", "pacman", "plan"]:
+    print(f"the gate needs {gate.get('needs')}, not decide, plan, package and pacman")
 want = {"DECIDE": "needs.decide.result", "WANTED": "needs.decide.outputs.build",
-        "PLAN": "needs.plan.result", "PACKAGE": "needs.package.result"}
+        "WANTED_PACMAN": "needs.decide.outputs.build_pacman",
+        "PLAN": "needs.plan.result", "PACKAGE": "needs.package.result",
+        "PACMAN": "needs.pacman.result"}
 env = gate.get("env") or {}
 for k, v in want.items():
     if str(env.get(k, "")).replace(" ", "") != "${{" + v + "}}":
         print(f"{k} is {env.get(k)!r}, not ${{{{ {v} }}}}")
 PY
 }
-check "the gate runs always, needs decide, plan and package, and reads their results" "" "$(wiring)"
+check "the gate runs always, needs decide, plan, package and pacman, and reads their results" "" "$(wiring)"
 BAD="$WORK/bad"
 mkdir -p "$BAD"
 sed 's/^    if: always()$/    if: success()/' "$HERE/.github/workflows/package-check.yml" > "$BAD/package-check.yml"
@@ -53,9 +55,10 @@ sed 's/^      PACKAGE: \${{ needs.package.result }}$/      PACKAGE: success/' "$
 check "a result that is not read from its job is named" "PACKAGE is 'success', not \${{ needs.package.result }}" "$(wiring "$BAD")"
 
 G="$WORK/gate"
-if step package-check.yml gate "name=Pass only when the build was skipped on purpose or succeeded" "$G"; then
+if step package-check.yml gate "name=Pass only when each build was skipped on purpose or succeeded" "$G"; then
 	check "the gate step's run block has no expression in it" 0 "$(grep -c '\${{' "$G/run.sh")"
-	gate() { run_step "$G" "$G" DECIDE="$1" WANTED="$2" PLAN="$3" PACKAGE="$4"; }
+	# The Arch leg is skipped by decision here, unless the case gives its answer and result.
+	gate() { run_step "$G" "$G" DECIDE="$1" WANTED="$2" PLAN="$3" PACKAGE="$4" WANTED_PACMAN="${5:-false}" PACMAN="${6:-skipped}"; }
 	# Every combination, against the rule written out: decide succeeded, and either it
 	# said no build and the build was skipped, or it said build and plan and build
 	# succeeded. Anything else is red.
@@ -64,7 +67,7 @@ if step package-check.yml gate "name=Pass only when the build was skipped on pur
 	for d in $results; do for w in true false "" maybe; do for p in $results; do for b in $results; do
 		want=1
 		if [ "$d" = success ]; then
-			if [ "$w" = false ] && [ "$b" = skipped ]; then want=0; fi
+			if [ "$w" = false ] && [ "$p" = skipped ] && [ "$b" = skipped ]; then want=0; fi
 			if [ "$w" = true ] && [ "$p" = success ] && [ "$b" = success ]; then want=0; fi
 		fi
 		gate "$d" "$w" "$p" "$b"
@@ -74,21 +77,25 @@ if step package-check.yml gate "name=Pass only when the build was skipped on pur
 	done; done; done; done
 	check "all $n combinations of decide, its answer, plan and build give the verdict of the rule" "" "${wrong# }"
 	gate success false skipped skipped
-	check "skipped by decision: green, and it says so" "0 1" "$rc $(says 'the build was skipped on purpose')"
+	check "skipped by decision: green, and it says so" "0 2" "$rc $(says 'the build was skipped on purpose')"
+gate success false success skipped true success
+check "the Arch build succeeded, the rpm build was skipped: green" "0 1" "$rc $(says 'pacman succeeded')"
+gate success false success skipped true cancelled
+check "an Arch build cancelled: red, for the Arch build" "1 1" "$rc $(says 'pacman ended as cancelled')"
 	gate success true success success
-	check "built: green" "0 1" "$rc $(says 'plan and package succeeded')"
+	check "built: green" "0 1" "$rc $(says 'rpm succeeded')"
 	gate success true success skipped
-	check "a build skipped after decide said build: red, for the build" "1 1" "$rc $(says 'package ended as skipped')"
+	check "a build skipped after decide said build: red, for the build" "1 1" "$rc $(says 'rpm ended as skipped')"
 	gate success true success cancelled
-	check "a build cancelled: red, for the build" "1 1" "$rc $(says 'package ended as cancelled')"
-	gate success true skipped skipped
-	check "a plan that did not run: red, for the plan" "1 1" "$rc $(says 'plan ended as skipped, so nothing was built')"
+	check "a build cancelled: red, for the build" "1 1" "$rc $(says 'rpm ended as cancelled')"
+	gate success true skipped success
+	check "a plan that did not run: red, for the plan" "1 1" "$rc $(says 'plan ended as skipped')"
 	gate success false skipped success
-	check "a build that ran when decide said none was needed: red" "1 1" "$rc $(says 'decide said no build is needed but package ended as success')"
+	check "a build that ran when decide said none was needed: red" "1 1" "$rc $(says 'decide said no rpm build is needed but rpm ended as success')"
 	gate failure "" skipped skipped
 	check "decide failed, and every job after it was skipped: red, for decide" "1 1" "$rc $(says 'decide ended as failure')"
 	gate success "" skipped skipped
-	check "decide gave no answer: red, not read as no build" "1 1" "$rc $(says "decide gave no usable answer ('')")"
+	check "decide gave no answer: red, not read as no build" "1 1" "$rc $(says "decide gave no usable answer for rpm ('')")"
 else
 	fail=$((fail + 1)); echo "FAIL  package-check.yml: cannot find the gate step"
 fi

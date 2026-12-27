@@ -79,6 +79,9 @@ workflow-lint / workflow-lint	workflow-lint.yml	yes
 decide	build-check.yml,mutation.yml,package-check.yml	no
 plan	build-check.yml,package-check.yml	no
 rpm / list	package-check.yml	no
+pacman / Build the Arch Linux packages	package-check.yml	no
+pacman / Build the Arch Linux packages again	package-check.yml	no
+pacman / Compare the two builds and prove the packages	package-check.yml	no
 rpm / gather	package-check.yml	no
 sweep	mutation.yml	no"
 

@@ -10,17 +10,21 @@
 # that list is the rule; a pattern such as podman_*.deb is not.
 #
 #   built  <tag> <in-dir> <out-dir>   <in-dir> holds exactly deb-amd64/ and deb-arm64/, each with
-#                                     its one podman_<V>_<arch>.deb, and rpm/ with exactly the rpm
-#                                     packages of the release (scripts/release/rpm/names.sh):
-#                                     regular files, under the size cap. The control file of each
-#                                     .deb says package podman, version <V> and that architecture,
-#                                     and each rpm starts with the lead of an rpm package. They are
-#                                     copied flat into <out-dir>, which must be empty or absent.
+#                                     its one podman_<V>_<arch>.deb, rpm/ with exactly the rpm
+#                                     packages of the release (scripts/release/rpm/names.sh), and
+#                                     pacman/ with exactly the two Arch packages of the release
+#                                     (scripts/release/pacman/names.sh): regular files, under the
+#                                     size cap. The control file of each .deb says package podman,
+#                                     version <V> and that architecture, each rpm starts with the
+#                                     lead of an rpm package, and each Arch package with the zstd
+#                                     magic. They are copied flat into <out-dir>, which must be
+#                                     empty or absent.
 #   signed <tag> <dir> <mldsa>        <dir> holds exactly the files scripts/release/signed-set.sh
-#                                     lists (the packages, components.txt and SHA256SUMS), a
-#                                     64-byte Ed25519 signature beside each, and, when <mldsa> is
-#                                     true, a 3309-byte ML-DSA-65 signature beside each; when it is
-#                                     false, none.
+#                                     lists (the packages, the Arch packages, components.txt and
+#                                     SHA256SUMS), a 64-byte Ed25519 signature beside each, and,
+#                                     when <mldsa> is true, a 3309-byte ML-DSA-65 signature beside
+#                                     each except the Arch packages, which never get one because
+#                                     the pacman channel has no ML-DSA key; when it is false, none.
 #
 # Usage: check-artifacts.sh built <tag> <in-dir> <out-dir>
 #        check-artifacts.sh signed <tag> <dir> <true|false>
@@ -45,6 +49,21 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Types are find's: d directory, f regular file, l link, anything else is not a package either.
 listing() { (cd "$1" && find . -mindepth 1 -printf '%P %y\n' | LC_ALL=C sort); }
 
+# differences <expected> <found>: one line per entry expected and not found, and per entry found
+# and not expected, so that the refusal names the file.
+differences() {
+	local line
+	while IFS= read -r line; do
+		[ -z "$line" ] || grep -qxF -- "$line" <<< "$2" || printf 'missing: %s\n' "$line"
+	done <<< "$1"
+	while IFS= read -r line; do
+		[ -z "$line" ] || grep -qxF -- "$line" <<< "$1" || printf 'not expected: %s\n' "$line"
+	done <<< "$2"
+}
+
+# is_pacman <name>: an Arch package, which gets the Ed25519 signature and never an ML-DSA-65 one.
+is_pacman() { [[ "$1" == *.pkg.tar.zst ]]; }
+
 size_of() { stat -c %s -- "$1"; }
 
 case "$mode" in
@@ -52,14 +71,16 @@ case "$mode" in
 		[ "$#" -eq 4 ] || { echo "usage: check-artifacts.sh built <tag> <in-dir> <out-dir>" >&2; exit 2; }
 		out="$4"
 		rpms="$(bash "$here/rpm/names.sh" release "$version")" || { echo "the rpm packages of $tag cannot be named" >&2; exit 1; }
-		want="rpm d"$'\n'
+		pkgs="$(bash "$here/pacman/names.sh" release "$version")" || { echo "the Arch packages of $tag cannot be named" >&2; exit 1; }
+		want="rpm d"$'\n'"pacman d"$'\n'
 		for a in "${archs[@]}"; do
 			want+="deb-$a d"$'\n'"deb-$a/podman_${version}_$a.deb f"$'\n'
 		done
 		while IFS= read -r name; do want+="rpm/$name f"$'\n'; done <<< "$rpms"
+		while IFS= read -r name; do want+="pacman/$name f"$'\n'; done <<< "$pkgs"
 		want="$(printf '%s' "$want" | LC_ALL=C sort)"
 		got="$(listing "$dir")"
-		[ "$got" = "$want" ] || { printf 'the download is not exactly the expected set.\nexpected:\n%s\nfound:\n%s\n' "$want" "$got" >&2; exit 1; }
+		[ "$got" = "$want" ] || { { printf 'the download is not exactly the expected set.\nexpected:\n%s\nfound:\n%s\n' "$want" "$got"; differences "$want" "$got"; } >&2; exit 1; }
 		if [ -e "$out" ]; then
 			[ -d "$out" ] && [ ! -L "$out" ] && [ -z "$(ls -A "$out")" ] || { echo "$out is not an empty directory" >&2; exit 1; }
 		fi
@@ -77,7 +98,13 @@ case "$mode" in
 			[ "$(size_of "$rpm")" -le "$max_deb" ] || { echo "the downloaded package $rpm is over the size cap of $max_deb bytes" >&2; exit 1; }
 			[ "$(head -c 4 -- "$rpm" | od -An -tx1 | tr -d ' \n')" = edabeedb ] || { echo "$rpm does not start with the lead of an rpm package" >&2; exit 1; }
 			install -m 0644 -- "$rpm" "$out/$name"
-		done <<< "$rpms" ;;
+		done <<< "$rpms"
+		while IFS= read -r name; do
+			pkg="$dir/pacman/$name"
+			[ "$(size_of "$pkg")" -le "$max_deb" ] || { echo "the downloaded package $pkg is over the size cap of $max_deb bytes" >&2; exit 1; }
+			[ "$(head -c 4 -- "$pkg" | od -An -tx1 | tr -d ' \n')" = 28b52ffd ] || { echo "$pkg does not start with the lead of a pacman package" >&2; exit 1; }
+			install -m 0644 -- "$pkg" "$out/$name"
+		done <<< "$pkgs" ;;
 	signed)
 		[ "$#" -eq 4 ] || { echo "usage: check-artifacts.sh signed <tag> <dir> <true|false>" >&2; exit 2; }
 		mldsa="$4"
@@ -87,18 +114,18 @@ case "$mode" in
 		want=""
 		for name in "${files[@]}"; do
 			want+="$name f"$'\n'"$name.sig f"$'\n'
-			if [ "$mldsa" = true ]; then want+="$name.mldsa65.sig f"$'\n'; fi
+			if [ "$mldsa" = true ] && ! is_pacman "$name"; then want+="$name.mldsa65.sig f"$'\n'; fi
 		done
 		want="$(printf '%s' "$want" | LC_ALL=C sort)"
 		got="$(listing "$dir")"
-		[ "$got" = "$want" ] || { printf 'the signed set is not exactly the expected one.\nexpected:\n%s\nfound:\n%s\n' "$want" "$got" >&2; exit 1; }
+		[ "$got" = "$want" ] || { { printf 'the signed set is not exactly the expected one.\nexpected:\n%s\nfound:\n%s\n' "$want" "$got"; differences "$want" "$got"; } >&2; exit 1; }
 		[ "$(size_of "$dir/components.txt")" -le "$max_record" ] || { echo "components.txt is over the size cap of $max_record bytes" >&2; exit 1; }
 		[ "$(size_of "$dir/SHA256SUMS")" -le "$max_sums" ] || { echo "SHA256SUMS is over the size cap of $max_sums bytes" >&2; exit 1; }
 		for name in "${files[@]}"; do
 			file="$dir/$name"
 			[ "$(size_of "$file")" -le "$max_deb" ] || { echo "the signed package $file is over the size cap of $max_deb bytes" >&2; exit 1; }
 			[ "$(size_of "$file.sig")" -eq 64 ] || { echo "$file.sig is not 64 bytes, the size of an Ed25519 signature" >&2; exit 1; }
-			if [ "$mldsa" = true ]; then
+			if [ "$mldsa" = true ] && ! is_pacman "$name"; then
 				[ "$(size_of "$file.mldsa65.sig")" -eq 3309 ] || { echo "$file.mldsa65.sig is not 3309 bytes, the size of an ML-DSA-65 signature" >&2; exit 1; }
 			fi
 		done ;;

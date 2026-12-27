@@ -117,3 +117,48 @@ upstream release and takes the name of the distribution's own (`scripts/package/
 `extras` column of the table): crun and catatonit are verified against their release signature and a key committed in
 `keyring/extras/`; conmon and passt publish none, so what is trusted is the commit a reviewer pinned.
 
+## Arch Linux
+
+The packages for Arch Linux are built from the same upstream tags and carry the same decisions. They are installed with
+`pacman` from [the repository of the pacman channel](https://pacman.glyndor.net), which this page does not repeat. Once the repository is in
+`/etc/pacman.conf`, the install is one command. Add `podman-docker` when you want the `docker` command:
+
+```
+pacman -S podman podman-docker
+```
+
+Arch's own `netavark` and `aardvark-dns` conflict with these packages, and pacman asks about them in this order:
+
+- `podman-6.2.1+r8-1 and netavark-2.1.0-3 are in conflict. Remove netavark? [y/N]`: answer `y`. The package provides
+  netavark and aardvark-dns at the same release, so it replaces them. Answering `N` stops the installation.
+- `... aardvark-dns-2.1.0-3 ... Remove aardvark-dns? [y/N]`: answer `y`, for the same reason.
+- `Proceed with installation? [Y/n]`: answer `Y`.
+
+The two `netavark` and `aardvark-dns` questions appear only on a host that has Arch's Podman installed. A question about `oci-runtime` (crun, krun or runc) can come before them: answer with the runtime you use,
+crun being the default. Nothing else is asked.
+
+Upgrading a host that has these packages is `pacman -Syu`. The update replaces `netavark` and `aardvark-dns` without a
+question, and a file the administrator put in `/etc/containers`, such as a file in `/etc/containers/registries.conf.d`,
+stays.
+
+To go back to Arch's packages, name the four together. pacman does not go back with `pacman -Syuu`, because Arch's
+`containers-common` needs `container-network-stack>1`, which only this package provides, and it does not go back with
+`pacman -S extra/podman extra/netavark extra/aardvark-dns` alone, because `podman-docker` needs the exact version of this
+package:
+
+```
+pacman -S extra/podman extra/podman-docker extra/netavark extra/aardvark-dns
+```
+
+Without `podman-docker`, leave it out of the command. The only question is `Proceed with installation? [Y/n]`.
+
+To remove the packages, run:
+
+```
+pacman -Rns podman-docker podman
+```
+
+Without `podman-docker` installed, name only `podman`. The removal leaves nothing of the packages on the host.
+
+With podman-docker on Arch, `DOCKER_HOST` is not set at login; whoever needs it for a rootless socket exports it.
+

@@ -8,14 +8,16 @@ name: package-check
 #
 # What makes it skip. The decide job lists the changed paths and asks
 # scripts/ci/decide-package.sh, read from the base commit so the pull request cannot edit its
-# own gate, whether any of them can change a package. It fails open: a list it cannot read,
-# a base without the script, or any error builds.
+# own gate, twice: once for rpm and once for pacman (the Arch packages). Each leg runs on its
+# own answer. It fails open: a list it cannot read, a base without the script, or any error
+# builds both.
 #
-# What it builds. reusable-rpm.yml, the same workflow release.yml calls: every distribution
-# and architecture of scripts/package/distros.txt, in parallel, where the first one to fail
-# cancels the rest (one broken recipe is one answer), and then the gathering of what they
-# built into the set a release would sign. Its artifacts are called rpmcheck-, and nothing
-# here signs or publishes.
+# What it builds. For rpm, reusable-rpm.yml, the same workflow release.yml calls: every
+# distribution and architecture of scripts/package/distros.txt, in parallel, where the first one
+# to fail cancels the rest (one broken recipe is one answer), and then the gathering of what they
+# built into the set a release would sign. Its artifacts are called rpmcheck-. For pacman,
+# reusable-pacman.yml: the x86_64 package built twice and compared, then tested. Nothing here
+# signs or publishes.
 #
 # Concurrency. One run per pull request ref; a new push cancels the run for the commit that no
 # longer exists. This workflow only runs on pull_request.
@@ -50,6 +52,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       build: ${{ steps.d.outputs.build }}
+      build_pacman: ${{ steps.d.outputs.build_pacman }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,22 +64,26 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Any step that fails leaves the answer at true. The script is the one on the base
-          # commit; a base that does not have it yet builds. --no-renames lists a moved file
-          # under both its old and its new path.
+          # Both answers start at true and are set only when every step before them succeeded. The
+          # script is the one on the base commit; a base that does not have it yet builds. --no-renames
+          # lists a moved file under both its old and its new path.
           decision=true
+          pacman=true
           git show "$BASE:scripts/ci/decide-package.sh" > "$RUNNER_TEMP/decide-package.sh" \
             && paths="$(git -c core.quotePath=false diff --no-renames --name-only "$BASE...$HEAD")" \
-            && out="$(printf '%s\n' "$paths" | bash "$RUNNER_TEMP/decide-package.sh")" \
-            && case "$out" in true | false) decision="$out" ;; esac \
-            || decision=true
+            && rpm_out="$(printf '%s\n' "$paths" | bash "$RUNNER_TEMP/decide-package.sh" rpm)" \
+            && pac_out="$(printf '%s\n' "$paths" | bash "$RUNNER_TEMP/decide-package.sh" pacman)" \
+            && case "$rpm_out/$pac_out" in
+              true/true | true/false | false/true | false/false) decision="$rpm_out"; pacman="$pac_out" ;;
+            esac
           printf 'changed paths:\n%s\n' "${paths:-<none or unreadable>}"
           echo "build=$decision" >> "$GITHUB_OUTPUT"
+          echo "build_pacman=$pacman" >> "$GITHUB_OUTPUT"
 
   plan:
     name: plan
     needs: decide
-    if: needs.decide.outputs.build == 'true'
+    if: needs.decide.outputs.build == 'true' || needs.decide.outputs.build_pacman == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -126,38 +133,68 @@ jobs:
       aardvark_sha: ${{ needs.plan.outputs.aardvark_sha }}
       upload: false
 
+  pacman:
+    name: pacman
+    needs: [decide, plan]
+    if: needs.decide.outputs.build_pacman == 'true'
+    permissions:
+      contents: read
+      # reusable-pacman.yml lists the artifacts of this run to compare them.
+      actions: read
+    uses: ./.github/workflows/reusable-pacman.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      podman: ${{ needs.plan.outputs.podman }}
+      netavark: ${{ needs.plan.outputs.netavark }}
+      aardvark: ${{ needs.plan.outputs.aardvark }}
+      podman_sha: ${{ needs.plan.outputs.podman_sha }}
+      netavark_sha: ${{ needs.plan.outputs.netavark_sha }}
+      aardvark_sha: ${{ needs.plan.outputs.aardvark_sha }}
+      upload: false
+
   gate:
     name: packages build
-    needs: [decide, plan, package]
+    needs: [decide, plan, package, pacman]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
-    # Ceiling, not measured: it reads four strings.
+    # Ceiling, not measured: it reads six strings.
     timeout-minutes: 5
     env:
       DECIDE: ${{ needs.decide.result }}
       WANTED: ${{ needs.decide.outputs.build }}
+      WANTED_PACMAN: ${{ needs.decide.outputs.build_pacman }}
       PLAN: ${{ needs.plan.result }}
       PACKAGE: ${{ needs.package.result }}
+      PACMAN: ${{ needs.pacman.result }}
     steps:
-      - name: Pass only when the build was skipped on purpose or succeeded
+      - name: Pass only when each build was skipped on purpose or succeeded
         run: |
+          # $1 the job, $2 what decide said, $3 how the job ended.
+          check() {
+            case "$2" in
+              false)
+                [ "$3" = skipped ] || { echo "::error::decide said no $1 build is needed but $1 ended as $3"; exit 1; }
+                echo "decide said this change does not touch the $1 packages; the build was skipped on purpose"
+                ;;
+              true)
+                [ "$3" = success ] || { echo "::error::$1 ended as $3"; exit 1; }
+                echo "$1 succeeded"
+                ;;
+              *)
+                echo "::error::decide gave no usable answer for $1 ('$2')"
+                exit 1
+                ;;
+            esac
+          }
           if [ "$DECIDE" != success ]; then
             echo "::error::decide ended as $DECIDE, so it is not known whether the packages have to be built"
             exit 1
           fi
-          case "$WANTED" in
-            false)
-              [ "$PACKAGE" = skipped ] || { echo "::error::decide said no build is needed but package ended as $PACKAGE"; exit 1; }
-              echo "decide said this change does not touch the packages; the build was skipped on purpose"
-              ;;
-            true)
-              [ "$PLAN" = success ] || { echo "::error::plan ended as $PLAN, so nothing was built"; exit 1; }
-              [ "$PACKAGE" = success ] || { echo "::error::package ended as $PACKAGE"; exit 1; }
-              echo "plan and package succeeded"
-              ;;
-            *)
-              echo "::error::decide gave no usable answer ('$WANTED')"
-              exit 1
-              ;;
+          check rpm "$WANTED" "$PACKAGE"
+          check pacman "$WANTED_PACMAN" "$PACMAN"
+          case "$WANTED$WANTED_PACMAN" in
+            *true*) check plan true "$PLAN" ;;
+            *) [ "$PLAN" = skipped ] || { echo "::error::decide said no build is needed but plan ended as $PLAN"; exit 1; }
+               echo "no build is needed, so plan was skipped on purpose" ;;
           esac

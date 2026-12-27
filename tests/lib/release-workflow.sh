@@ -275,7 +275,7 @@ elif rule == "isolation":
                 # pattern, a list of ids or a name for the signer would take whatever matched.
                 ids = str(with_.get("artifact-ids", ""))
                 if name == "sign":
-                    if not re.fullmatch(r"\$\{\{ needs\.(build-amd64|build-arm64|rpm)\.outputs\.artifact_id \}\}", ids):
+                    if not re.fullmatch(r"\$\{\{ needs\.(build-amd64|build-arm64|rpm|pacman)\.outputs\.artifact_id \}\}", ids):
                         print(f"{name}: a download takes no artifact by the id a build job reported")
                     if with_.get("name") or with_.get("pattern"):
                         print(f"{name}: a download takes artifacts by name or pattern")

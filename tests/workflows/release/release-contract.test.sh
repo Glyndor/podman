@@ -52,35 +52,50 @@ for arch in amd64 arm64; do
 	check "build-$arch runs only when the plan says there is something to build" "needs.plan.outputs.build == 'true'" "$(gate release.yml build-$arch if | sed 's/^\${{ *//; s/ *}}$//')"
 	check "build-$arch waits for the plan" "plan" "$(gate release.yml build-$arch needs)"
 done
-check "sign waits for the plan, for the build of every architecture and for the rpm packages" "build-amd64,build-arm64,plan,rpm" "$(gate release.yml sign needs)"
+check "sign waits for the plan, for the build of every architecture, for the rpm packages and for the Arch packages" "build-amd64,build-arm64,pacman,plan,rpm" "$(gate release.yml sign needs)"
 check "the rpm packages are built only when the plan says there is something to build" "'true' == needs.plan.outputs.build" "$(gate release.yml rpm if | sed 's/^\${{ *//; s/ *}}$//')"
 check "and wait for the plan" "plan" "$(gate release.yml rpm needs)"
-# The rpm job is a call: what it builds, and that it is the release's set and not a check, is in what it passes.
-rpm_call() { # [workflow dir]: the workflow the rpm job calls, whether it is a release, and what each input is fed from
-	python3 - "${1:-$HERE/.github/workflows}/release.yml" <<'PY' 2>&1 || echo "rule failed"
+check "the Arch packages are built only when the plan says there is something to build" "'true' == needs.plan.outputs.build" "$(gate release.yml pacman if | sed 's/^\${{ *//; s/ *}}$//')"
+check "and wait for the plan" "plan" "$(gate release.yml pacman needs)"
+# A job is a call: what it builds, and that it is the release's set and not a check, is in what it passes.
+job_call() { # JOB [workflow dir]: the workflow the job calls, whether it is a release, and what each input is fed from
+	python3 - "$1" "${2:-$HERE/.github/workflows}/release.yml" <<'PY' 2>&1 || echo "rule failed"
 import sys, yaml
-job = yaml.safe_load(open(sys.argv[1]))["jobs"]["rpm"]
+job = yaml.safe_load(open(sys.argv[2]))["jobs"][sys.argv[1]]
 print(job.get("uses"), job.get("with", {}).get("upload"), job.get("permissions"))
 for key, value in sorted(job.get("with", {}).items()):
     if key != "upload" and str(value) != "${{ needs.plan.outputs." + key + " }}":
         print(f"{key} is {value}, not what the plan resolved")
 PY
 }
+rpm_call() { job_call rpm "$@"; }
+pacman_call() { job_call pacman "$@"; }
+check "the release builds the Arch packages with the shared workflow, as a release, from what the plan resolved, with no write" \
+	"./.github/workflows/reusable-pacman.yml \${{ true && true }} {'contents': 'read', 'actions': 'read'}" "$(pacman_call)"
+# The release takes the Arch packages from the job that built them, by the id and digest that job reports.
+check "sign takes the Arch packages from the job that built them, by its artifact" "pacman" "$(python3 - "$HERE/.github/workflows/release.yml" <<'PY' 2>&1
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["sign"]["steps"]
+ids = {s.get("with", {}).get("artifact-ids") for s in steps if "artifact-ids" in s.get("with", {})}
+print("pacman" if "${{ needs.pacman.outputs.artifact_id }}" in ids else "no pacman artifact")
+PY
+)"
 check "the release builds the rpm packages with the shared workflow, as a release, from what the plan resolved, with no write" \
 	"./.github/workflows/reusable-rpm.yml \${{ true && true }} {'contents': 'read', 'actions': 'read'}" "$(rpm_call)"
+# The anchors end at the Arch job's comment, so that they name the rpm job and not the one after it.
 sabotage release.yml "      upload: \${{ true && true }}
 
-  # The job that holds the signing keys." "      upload: false
+  # The Arch packages of the release" "      upload: false
 
-  # The job that holds the signing keys." "$BAD" >/dev/null 2>&1
+  # The Arch packages of the release" "$BAD" >/dev/null 2>&1
 check "packages made as a check are named" "./.github/workflows/reusable-rpm.yml False {'contents': 'read', 'actions': 'read'}" "$(rpm_call "$BAD")"
 sabotage release.yml "      aardvark_sha: \${{ needs.plan.outputs.aardvark_sha }}
       upload: \${{ true && true }}
 
-  # The job that holds the signing keys." "      aardvark_sha: \${{ needs.plan.outputs.podman_sha }}
+  # The Arch packages of the release" "      aardvark_sha: \${{ needs.plan.outputs.podman_sha }}
       upload: \${{ true && true }}
 
-  # The job that holds the signing keys." "$BAD" >/dev/null 2>&1
+  # The Arch packages of the release" "$BAD" >/dev/null 2>&1
 check "packages built from another commit than the plan resolved are named" \
 	"aardvark_sha is \${{ needs.plan.outputs.podman_sha }}, not what the plan resolved" "$(rpm_call "$BAD" | sed -n '2,$p')"
 check "publish waits for the plan, for the signing and for the upgrade test of the published package" "config-upgrade,plan,sign" "$(gate release.yml publish needs)"

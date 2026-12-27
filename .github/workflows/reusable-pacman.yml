@@ -1,0 +1,239 @@
+name: Build, prove and gather the Arch Linux packages (reusable)
+
+# The pacman packages of a release, for x86_64: the podman package and the podman-docker package, built in the
+# Arch Linux container of scripts/package/images/arch from the three upstream tags, the way reusable-rpm.yml builds
+# the rpm packages. release.yml calls it with upload true, and what it hands forward is signed; package-check.yml
+# calls it with upload false on a pull request that changes how the packages are built.
+#
+# Arch is built once for one architecture, so there is no matrix. Two jobs build the packages on two runners, and
+# a third one compares them byte by byte and proves the first set with pacman, on a clean Arch image and over the
+# package set the release ships. The artifact the signer takes is the one of the first build, uploaded before anything
+# runs a package; the proof downloads it by id and digest and never writes to it.
+#
+# Third-party code runs here (the compiler, Arch's repositories, upstream sources), so every job holds contents: read
+# and no secret, and the checkout keeps no credentials. A leg that fails ends the run: nothing is published unless the
+# two builds agree and the proof passes.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version, the tag without the leading v
+        type: string
+        required: true
+      podman:
+        description: Upstream Podman tag
+        type: string
+        required: true
+      netavark:
+        description: Upstream netavark tag
+        type: string
+        required: true
+      aardvark:
+        description: Upstream aardvark-dns tag
+        type: string
+        required: true
+      podman_sha:
+        description: Commit the Podman tag pointed at when the plan ran
+        type: string
+        required: true
+      netavark_sha:
+        description: Commit the netavark tag pointed at when the plan ran
+        type: string
+        required: true
+      aardvark_sha:
+        description: Commit the aardvark-dns tag pointed at when the plan ran
+        type: string
+        required: true
+      upload:
+        description: Name the artifact pacman-set, for a release, instead of pacmancheck-set
+        type: boolean
+        required: true
+    outputs:
+      artifact_id:
+        description: Id of the artifact that holds the pacman packages of the release
+        value: ${{ jobs.build.outputs.artifact_id }}
+      artifact_digest:
+        description: Digest GitHub recorded for that artifact when it was uploaded
+        value: ${{ jobs.build.outputs.artifact_digest }}
+      manifest:
+        description: sha256 of the sha256 lines of the packages built (scripts/release/pacman/digest.sh)
+        value: ${{ jobs.build.outputs.manifest }}
+
+permissions: {}
+
+# Every run step goes through `bash -e -o pipefail`, which is what `shell: bash` means to Actions. Without it
+# the shell is `bash -e` alone, and a pipeline hides the failure of all but its last command.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build the Arch Linux packages
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    # What the signer checks the packages against: taken where they were made, before any test ran them.
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      manifest: ${{ steps.digest.outputs.manifest }}
+    # Ceiling, not measured: a Rust and a Go build inside the Arch container, with the fetch of three trees.
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+      PODMAN: ${{ inputs.podman }}
+      NETAVARK: ${{ inputs.netavark }}
+      AARDVARK: ${{ inputs.aardvark }}
+      PODMAN_SHA: ${{ inputs.podman_sha }}
+      NETAVARK_SHA: ${{ inputs.netavark_sha }}
+      AARDVARK_SHA: ${{ inputs.aardvark_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the upstream tags and verify their signatures
+        run: |
+          fetch() { # <directory> <repository> <tag> <commit the plan resolved>
+            git clone --quiet --branch "$3" "https://github.com/containers/$2.git" "$RUNNER_TEMP/$1"
+            commit="$(bash scripts/upstream/verify-tag.sh "$RUNNER_TEMP/$1" "$3")"
+            [ "$(git -C "$RUNNER_TEMP/$1" rev-parse HEAD)" = "$commit" ]
+            # The build uses the commit the plan saw, so an upstream tag moved in between cannot change the sources.
+            [ "$commit" = "$4" ] || { echo "$2 $3 is at $commit, the plan saw $4" >&2; exit 1; }
+            echo "verified $2 $3 at $commit"
+          }
+          fetch podman podman "$PODMAN" "$PODMAN_SHA"
+          fetch netavark netavark "$NETAVARK" "$NETAVARK_SHA"
+          fetch aardvark aardvark-dns "$AARDVARK" "$AARDVARK_SHA"
+      - name: Build the packages in the Arch Linux container
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          bash scripts/package/pacman/run-build.sh "$RUNNER_TEMP/podman" "$RUNNER_TEMP/netavark" "$RUNNER_TEMP/aardvark" "$VERSION" "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"
+      # Exactly the two packages of the release, named from the version alone, and nothing else in the folder.
+      - name: Check the folder holds exactly the packages of the release
+        run: diff <(bash scripts/release/pacman/names.sh release "$VERSION" | sort) <(find "$RUNNER_TEMP/out" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+      # What the signer checks the packages against, computed before anything runs a package (scripts/release/check-hashes.sh).
+      - id: digest
+        name: Digest the packages of the release
+        run: |
+          manifest="$(bash scripts/release/pacman/digest.sh "$VERSION" "$RUNNER_TEMP/out")"
+          echo "the packages hash to $manifest"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      # Before anything runs a package: this is the artifact that is signed, and from here on nothing in this
+      # workflow writes to it. The proof job downloads it by id and digest.
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.upload && 'pacman' || 'pacmancheck' }}-set
+          path: ${{ runner.temp }}/out/*.pkg.tar.zst
+          retention-days: 1
+          if-no-files-found: error
+
+  # The second build, on a runner of its own, from the same trees: the proof compares its packages with the first
+  # ones byte by byte. It has no outputs and its artifact is never signed.
+  rebuild:
+    name: Build the Arch Linux packages again
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    # Ceiling, not measured: the same build as the first job.
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+      PODMAN: ${{ inputs.podman }}
+      NETAVARK: ${{ inputs.netavark }}
+      AARDVARK: ${{ inputs.aardvark }}
+      PODMAN_SHA: ${{ inputs.podman_sha }}
+      NETAVARK_SHA: ${{ inputs.netavark_sha }}
+      AARDVARK_SHA: ${{ inputs.aardvark_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the upstream tags and verify their signatures
+        run: |
+          fetch() { # <directory> <repository> <tag> <commit the plan resolved>
+            git clone --quiet --branch "$3" "https://github.com/containers/$2.git" "$RUNNER_TEMP/$1"
+            commit="$(bash scripts/upstream/verify-tag.sh "$RUNNER_TEMP/$1" "$3")"
+            [ "$(git -C "$RUNNER_TEMP/$1" rev-parse HEAD)" = "$commit" ]
+            [ "$commit" = "$4" ] || { echo "$2 $3 is at $commit, the plan saw $4" >&2; exit 1; }
+            echo "verified $2 $3 at $commit"
+          }
+          fetch podman podman "$PODMAN" "$PODMAN_SHA"
+          fetch netavark netavark "$NETAVARK" "$NETAVARK_SHA"
+          fetch aardvark aardvark-dns "$AARDVARK" "$AARDVARK_SHA"
+      - name: Build the packages in the Arch Linux container
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          bash scripts/package/pacman/run-build.sh "$RUNNER_TEMP/podman" "$RUNNER_TEMP/netavark" "$RUNNER_TEMP/aardvark" "$VERSION" "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"
+      - name: Check the folder holds exactly the packages of the release
+        run: diff <(bash scripts/release/pacman/names.sh release "$VERSION" | sort) <(find "$RUNNER_TEMP/out" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.upload && 'pacman' || 'pacmancheck' }}-rebuild
+          path: ${{ runner.temp }}/out/*.pkg.tar.zst
+          retention-days: 1
+          if-no-files-found: error
+
+  test:
+    name: Compare the two builds and prove the packages
+    needs: [build, rebuild]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    # Ceiling, not measured: two downloads, the comparison, one image build and the proof on a clean Arch image.
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+      PODMAN: ${{ inputs.podman }}
+      PREFIX: ${{ inputs.upload && 'pacman' || 'pacmancheck' }}
+      # The image the started containers run: Podman's own test image, by digest, as in reusable-package.yml.
+      TEST_IMAGE: quay.io/libpod/alpine@sha256:fa93b01658e3a5a1686dc3ae55f170d8de487006fb53a28efcd12ab0710a2e5f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The packages the build job uploaded, by their id: the bytes proved here are the ones hashed before.
+      # merge-multiple puts the files straight into path, with no folder named after the artifact.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/pkgs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.PREFIX }}-rebuild
+          digest-mismatch: error
+          merge-multiple: true
+          path: ${{ runner.temp }}/rebuild
+      - name: Check the second build is the first one, byte by byte
+        run: |
+          diff <(find "$RUNNER_TEMP/pkgs" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort) <(find "$RUNNER_TEMP/rebuild" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+          for f in $(bash scripts/release/pacman/names.sh release "$VERSION"); do
+            [ -f "$RUNNER_TEMP/pkgs/$f" ] || { echo "missing from the build: $f" >&2; exit 1; }
+            [ -f "$RUNNER_TEMP/rebuild/$f" ] || { echo "missing from the rebuild: $f" >&2; exit 1; }
+            cmp "$RUNNER_TEMP/pkgs/$f" "$RUNNER_TEMP/rebuild/$f" || { echo "the builds differ: $f" >&2; exit 1; }
+            echo "the same bytes: $f"
+          done
+      - name: Let an unprivileged user create a user namespace in a container
+        run: bash scripts/package/verify/prepare-runner.sh
+      # The snapshot of the Arch Linux archive is the day of the pinned image, as run-build.sh reads it.
+      # sudo: the image is built and run in root's storage, because a rootless podman inside a rootless podman cannot open the network namespace.
+      - name: Build the Arch Linux container the proof runs in
+        run: |
+          pulled="$(sudo podman pull -q "docker.io/library/archlinux@$(bash scripts/package/pacman/image-digest.sh)")"
+          stamp="$(sudo podman image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$pulled")"
+          snapshot="$(echo "${stamp%%.*}" | sed -E 's|^([0-9]{4})([0-9]{2})([0-9]{2})$|\1/\2/\3|')"
+          [[ "$snapshot" =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || { echo "no snapshot date in the image label: $stamp" >&2; exit 1; }
+          sudo podman build -q --build-arg "SNAPSHOT=$snapshot" -t localhost/pdarch-test scripts/package/images/arch
+      - name: Install it with pacman on a clean Arch Linux and over Arch's own Podman, and run containers
+        run: |
+          pv="$(bash scripts/package/package-version.sh "$VERSION")"
+          # --privileged: a single-use hosted runner, permissions: {} and no secrets in this job; nested rootless podman needs it.
+          sudo podman run --rm --privileged \
+            -v "$RUNNER_TEMP/pkgs:/pkgs:ro" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" localhost/pdarch-test \
+            bash /scripts/package/verify/pacman-test.sh /pkgs "$pv" "${PODMAN#v}" "$TEST_IMAGE"

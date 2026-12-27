@@ -23,10 +23,12 @@ fresh() {
 	rm -rf "$WORK/b"; mkdir -p "$WORK/b/deb-amd64" "$WORK/b/deb-arm64"
 	printf amd > "$WORK/b/deb-amd64/podman_6.2.0_amd64.deb"; printf arm > "$WORK/b/deb-arm64/podman_6.2.0_arm64.deb"
 	fake_rpms "$WORK/b/rpm" 6.2.0
+	fake_pacmans "$WORK/b/pacman" 6.2.0
 	A="$(printf amd | sha256sum | cut -d' ' -f1)"; R="$(printf arm | sha256sum | cut -d' ' -f1)"
 	M="$(bash "$HERE/scripts/release/rpm/collect.sh" digest 6.2.0 "$WORK/b/rpm")"
+	P="$(bash "$HERE/scripts/release/pacman/digest.sh" 6.2.0 "$WORK/b/pacman")"
 }
-run() { out="$(bash "$SCRIPT" "${TAG_:-v6.2.0}" "$WORK/b" "$A" "$R" "$M" 2>&1)"; rc=$?; }
+run() { out="$(bash "$SCRIPT" "${TAG_:-v6.2.0}" "$WORK/b" "$A" "$R" "$M" "$P" 2>&1)"; rc=$?; }
 refused() { check "$1" "1 1" "$rc $(says "$2")"; }
 
 fresh; run
@@ -39,7 +41,20 @@ fresh; printf x >> "$WORK/b/deb-arm64/podman_6.2.0_arm64.deb"; run; refused "a p
 fresh; M=""; run; refused "no hash of the rpm packages" "reported the hash '' of the rpm packages"
 fresh; rm "$WORK/b/rpm/podmansh-6.2.0+r1-1.glyndor.fc45.noarch.rpm"; run; refused "an rpm package that is not there" "the rpm packages cannot be hashed"
 fresh; fake_rpm "$WORK/b/rpm/podmansh-6.2.0+r1-1.glyndor.fc45.noarch.rpm" other; run; refused "an rpm package that changed" "and the packaging gathered"
+fresh; P=""; run; refused "no hash of the pacman packages" "reported the hash '' of the Arch packages"
+fresh; P=abc; run; refused "a hash of the pacman packages that is no sha256" "reported the hash 'abc' of the Arch packages"
+fresh; rm "$WORK/b/pacman/podman-6.2.0+r1-1-x86_64.pkg.tar.zst"; run; refused "an Arch package that is not there" "the Arch packages cannot be hashed"
+fresh; printf x >> "$WORK/b/pacman/podman-6.2.0+r1-1-x86_64.pkg.tar.zst"; run; refused "an Arch package that changed" "the Arch packages hash to"
+fresh; printf x > "$WORK/b/pacman/extra.pkg.tar.zst"; run; refused "an Arch file the packaging did not make" "the Arch packages cannot be hashed"
+fresh; bash "$SCRIPT" v6.2.0 "$WORK/b" "$A" "$R" "$M" > /dev/null 2>&1; check "five arguments is a usage error" 2 "$?"
+fresh; bash "$SCRIPT" v6.2.0 "$WORK/b" "$A" "$R" "$M" "$P" > /dev/null 2>&1; check "six arguments with the hashes of the set goes on" 0 "$?"
 bash "$SCRIPT" v6.2.0 "$WORK/b" > /dev/null 2>&1; check "too few arguments is a usage error" 2 "$?"
+fresh
+p="$WORK/b/pacman/podman-6.2.0+r1-1-x86_64.pkg.tar.zst"
+rm "$p"
+ln -s podman-docker-6.2.0+r1-1-any.pkg.tar.zst "$p"
+run
+refused "an Arch package symlink is refused" "the Arch packages cannot be hashed"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

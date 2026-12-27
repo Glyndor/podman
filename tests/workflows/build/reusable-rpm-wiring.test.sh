@@ -168,7 +168,7 @@ broke "a download of the legs that merges them is named" reusable-rpm.yml '     
 broke "a download that ignores another digest is named" reusable-rpm.yml '          digest-mismatch: error' '          digest-mismatch: warn' "the gathering does not download the legs by id"
 broke "a release that gathers a check's packages is named" release.yml '      upload: ${{ true && true }}
 
-  # The job that holds' '      upload: false
+  # The Arch packages of the release' '      upload: false
 
   # The job that holds' "release.yml does not gather the packages with upload"
 broke "a check that gathers a release's packages is named" package-check.yml '      upload: false' '      upload: true' "package-check.yml does not gather the packages with upload False"
