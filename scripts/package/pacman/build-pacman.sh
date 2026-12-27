@@ -153,7 +153,6 @@ pack() {
 		printf '%s\n' "$relations"
 	} > "$stage/.PKGINFO"
 
-	chown -R 0:0 "$stage"
 	find "$stage" -type d -exec chmod 0755 {} +
 	find "$stage" -type f -exec sh -c '
 		for f; do
@@ -166,7 +165,7 @@ pack() {
 	{ printf '.PKGINFO\0'; cat "$work/$name.members"; } > "$work/$name.mtree-list"
 	(cd "$stage" && bsdtar --create --file - --format=mtree \
 		--options '!all,use-set,type,uid,gid,mode,time,size,sha256,link' \
-		--no-recursion --null --files-from "$work/$name.mtree-list" | gzip -n -9) > "$stage/.MTREE"
+		--uid 0 --gid 0 --uname root --gname root --no-recursion --null --files-from "$work/$name.mtree-list" | gzip -n -9) > "$stage/.MTREE"
 	chmod 0644 "$stage/.MTREE"
 	touch -h -d "@$sde" "$stage/.MTREE"
 

@@ -24,7 +24,11 @@ export SOURCE_DATE_EPOCH=1767225600
 
 check() { # <desc> <want> <got>
 	if [ "$2" = "$3" ]; then pass=$((pass + 1)); echo "ok    $1"
-	else fail=$((fail + 1)); echo "FAIL  $1 (want '$2', got '$3')"; fi
+	else
+		fail=$((fail + 1)); echo "FAIL  $1 (want '$2', got '$3')"
+		# a packer that should succeed explains itself: its first lines of stderr
+		if [ "$2" = 0 ] && [ -s "$WORK/err" ]; then head -n 5 "$WORK/err" | sed 's/^/      /'; fi
+	fi
 }
 
 put() { mkdir -p "$(dirname "$1")"; printf 'aaaa\n' > "$1"; }
@@ -52,6 +56,14 @@ run_packer() { bash "$SCRIPT" "$1" "$2" "$3" > /dev/null 2> "$WORK/err"; }
 # members <package file> : the member list of a package, in archive order
 members() { zstd -dc "$1" | bsdtar -tf -; }
 
+# mtree_owners <package file> : "<entries> <entries not uid=0 gid=0>" of its .MTREE, the /set lines applied
+mtree_owners() {
+	zstd -dc "$1" | bsdtar -xOf - .MTREE | gzip -dc | awk '
+		/^\/set/ { for (i = 2; i <= NF; i++) { if ($i ~ /^uid=/) su = substr($i, 5); if ($i ~ /^gid=/) sg = substr($i, 5) }; next }
+		/^\.\// { u = su; g = sg; for (i = 2; i <= NF; i++) { if ($i ~ /^uid=/) u = substr($i, 5); if ($i ~ /^gid=/) g = substr($i, 5) }; n++; if (u != "0" || g != "0") bad++ }
+		END { print n + 0, bad + 0 }'
+}
+
 PAYLOAD="$WORK/payload"
 make_payload "$PAYLOAD"
 OUT="$WORK/out"
@@ -59,6 +71,13 @@ run_packer "$PAYLOAD" 6.2.1+r8 "$OUT"; status=$?
 check "the fake payload packs" 0 "$status"
 PODMAN="$OUT/podman-6.2.1+r8-1-x86_64.pkg.tar.zst"
 DOCKER="$OUT/podman-docker-6.2.1+r8-1-any.pkg.tar.zst"
+
+# --- ownership: the packer runs as any user, so every .MTREE entry must say uid=0 gid=0 ---------
+for p in "$PODMAN" "$DOCKER"; do
+	read -r entries bad <<< "$(mtree_owners "$p")"
+	check "$(basename "$p") has .MTREE entries" 1 "$([ "$entries" -gt 0 ] && echo 1 || echo 0)"
+	check "every .MTREE entry of $(basename "$p") is uid=0 gid=0" 0 "$bad"
+done
 
 # --- .PKGINFO ---------------------------------------------------------------------------------
 cat > "$WORK/podman.pkginfo.want" <<'EOF'
