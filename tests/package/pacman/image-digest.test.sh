@@ -19,7 +19,7 @@ check() { # <desc> <want> <got>
 check "the helper prints the digest pinned in the Dockerfile" \
 	"$(sed -n 's|^FROM .*@\(sha256:[0-9a-f]\{64\}\)\( AS [A-Za-z0-9_.-]\{1,\}\)\{0,1\}$|\1|p' "$HERE/scripts/package/images/arch/Dockerfile")" \
 	"$(bash "$HERE/scripts/package/pacman/image-digest.sh")"
-check "the printed digest is the one the image pin names" "sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334" "$(bash "$HERE/scripts/package/pacman/image-digest.sh")"
+check "the printed digest is the one the image pin names" "sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c" "$(bash "$HERE/scripts/package/pacman/image-digest.sh")"
 
 # a copy of the helper in a tree whose FROM line carries no digest
 mkdir -p "$WORK/scripts/package/pacman" "$WORK/scripts/package/images/arch"
@@ -32,7 +32,7 @@ check "a FROM line without a digest prints nothing" "" "$out"
 printf 'FROM docker.io/library/archlinux@sha256:abc\n' > "$WORK/scripts/package/images/arch/Dockerfile"
 check "a short digest is refused" "1" "$(bash "$WORK/scripts/package/pacman/image-digest.sh" >/dev/null 2>&1; echo $?)"
 
-D="sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334"
+D="sha256:2ae190ae22928877ca9c8c3b6f4843db3462597fea2c376958402e05715f731c"
 printf 'FROM docker.io/library/archlinux:base@%s AS clean\nFROM clean\n' "$D" > "$WORK/scripts/package/images/arch/Dockerfile"
 check "a pinned FROM line may name its stage with AS, and the digest is printed" "$D" "$(bash "$WORK/scripts/package/pacman/image-digest.sh")"
 printf 'FROM clean\n' > "$WORK/scripts/package/images/arch/Dockerfile"
